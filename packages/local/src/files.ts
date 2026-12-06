@@ -53,5 +53,32 @@ export function settingsManaged(file = path.join(optimaizrDir(), "config.json"))
   }
 }
 
+/** Where the mod may switch: `overrideScope` and `neverOverride` in config.json. */
+export interface OverridePolicy {
+  scope: "main" | "subagents" | "both";
+  /** Model names, and `agent:<type>` entries the mod checks against each subagent. */
+  never: string[];
+}
+
+/** Read the same way as the mod reads it, so `live` never writes a switch it would skip. */
+export function overridePolicy(file = path.join(optimaizrDir(), "config.json")): OverridePolicy {
+  try {
+    const c = JSON.parse(fs.readFileSync(file, "utf8")) as {
+      overrideScope?: unknown;
+      neverOverride?: unknown;
+    };
+    const scope =
+      c?.overrideScope === "main" || c?.overrideScope === "subagents" ? c.overrideScope : "both";
+    const never = Array.isArray(c?.neverOverride)
+      ? c.neverOverride
+          .filter((v): v is string => typeof v === "string" && v.trim() !== "")
+          .map((v) => v.trim().toLowerCase())
+      : [];
+    return { scope, never };
+  } catch {
+    return { scope: "both", never: [] };
+  }
+}
+
 export const HANDS_OFF =
   "manageSettings is false in ~/.optimaizr/config.json, so nothing was written";

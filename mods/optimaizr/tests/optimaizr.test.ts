@@ -176,7 +176,7 @@ test("the session file tells optimaizr live the mod is running", async ($, on) =
   await $.session.start(SESSION);
   const file = `${DIR}/mod/sessions/s1.json`;
   const beat = JSON.parse(w.files.get(file)!);
-  expect(beat).toMatchObject({ id: "s1", version: "0.14.0", cwd: CWD });
+  expect(beat).toMatchObject({ id: "s1", version: "0.15.0", cwd: CWD });
   expect(beat.endedAt).toBeUndefined();
 
   await $.session.end({ reason: "clear", sessionId: "s1", resume: { id: "s1" } });
@@ -252,6 +252,55 @@ test("a switch for subagents leaves the main conversation alone", async ($, on) 
   await step($, OPUS);
   await step($, OPUS, "agent-1");
   expect(w.sent).toEqual([OPUS, SONNET]);
+});
+
+test("overrideScope keeps switches to the main session or to subagents", async ($, on) => {
+  const w = world(on, {
+    files: {
+      [`${DIR}/overrides.json`]: overrides({
+        source: "claude-code",
+        project: CWD,
+        from: OPUS,
+        to: SONNET,
+      }),
+      [`${DIR}/config.json`]: JSON.stringify({ overrideScope: "main" }),
+    },
+  });
+  await $.session.start(SESSION);
+
+  await step($, OPUS);
+  await step($, OPUS, "agent-1");
+  w.files.set(`${DIR}/config.json`, JSON.stringify({ overrideScope: "subagents" }));
+  await w.clock.advance(5_000);
+  await step($, OPUS, "agent-1");
+  expect(w.sent).toEqual([SONNET, OPUS, SONNET]);
+});
+
+test("neverOverride pins a model, and an agent type by name", async ($, on) => {
+  const w = world(on, {
+    files: {
+      [`${DIR}/overrides.json`]: overrides(
+        { source: "claude-code", project: CWD, from: OPUS, to: SONNET },
+        { source: "claude-code", project: CWD, from: "claude-fable-5-2", to: SONNET },
+      ),
+      [`${DIR}/config.json`]: JSON.stringify({ neverOverride: ["Fable", "agent:Explore"] }),
+    },
+  });
+  on("agent.list", () => ({
+    value: [
+      { id: "agent-1", type: "Explore", description: "find tests", status: "running" as const },
+      { id: "agent-2", type: "general-purpose", description: "fix", status: "running" as const },
+    ],
+  }));
+  await $.session.start(SESSION);
+
+  await step($, OPUS);
+  await step($, "claude-fable-5-2");
+  await step($, OPUS, "agent-1");
+  await step($, OPUS, "agent-2");
+  // A fork no list names is left alone while an agent type is pinned.
+  await step($, OPUS, "compact-1");
+  expect(w.sent).toEqual([SONNET, "claude-fable-5-2", OPUS, SONNET, OPUS]);
 });
 
 test("a refused model falls back to the original and is not tried again", async ($, on) => {
@@ -403,6 +452,35 @@ test("/optimaizr prints the session's figures and its switches", async ($, on) =
   expect(out.text).toContain(
     "Switch     shop-api subagents: Opus 5.5 → Sonnet 5.5 · /optimaizr off here, optimaizr undo model-fit everywhere",
   );
+  expect(out.text).toContain("Scope      main session and subagents");
+});
+
+test("/optimaizr shows the override scope, and a switch it rules out", async ($, on) => {
+  world(on, {
+    files: {
+      [`${DIR}/overrides.json`]: overrides({
+        source: "claude-code",
+        project: CWD,
+        subagent: true,
+        from: OPUS,
+        to: SONNET,
+      }),
+      [`${DIR}/config.json`]: JSON.stringify({ overrideScope: "main", neverOverride: ["opus"] }),
+    },
+  });
+  await $.session.start(SESSION);
+  await step($);
+
+  const out = await $.command.run({
+    command: "optimaizr",
+    args: "",
+    origin: { kind: "composer" },
+    presentation: { isFullscreen: false, columns: 120 },
+  });
+  expect(out.text).toContain(
+    "Switch     shop-api subagents: Opus 5.5 → Sonnet 5.5 · never applied: your overrideScope or neverOverride rules it out",
+  );
+  expect(out.text).toContain("Scope      main session only · never opus");
 });
 
 const command = (args: string) => ({

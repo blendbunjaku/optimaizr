@@ -56,6 +56,12 @@ const WHATS_NEW: Record<string, string[]> = {
     "optimaizr results --since 2026-10-20 --label rtk measures a change you made anywhere else.",
     "sessions shows pieces of work and what fix loops cost: a check failed, files changed, it passed.",
   ],
+  "0.15.0": [
+    "optimaizr cases: every finding and change, from waiting to measuring to proven, with a plan for each.",
+    "The days before a change are saved as numbers, so it can still be judged once the logs are gone.",
+    "results --since dates are kept as cases. cases forget <label> drops one.",
+    "Rework counts: a passed piece reopened on a failing check within a day is charged back to it.",
+  ],
 };
 
 export function updatePath(): string {

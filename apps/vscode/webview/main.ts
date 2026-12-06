@@ -192,6 +192,9 @@ app.addEventListener("click", (e) => {
     case "openReport":
       send({ type: "openReport" });
       break;
+    case "cases":
+      send({ type: "cases", review: on });
+      break;
     case "openSettings":
       send({ type: "openSettings" });
       break;

@@ -58,6 +58,10 @@ marketplace to its tag: `/plugin marketplace add blendbunjaku/optimaizr#v0.13.1`
   request leaves a note, and the band names the model. Harder task?
   `/optimaizr off` goes back for this session, `/optimaizr on` resumes, and
   `optimaizr undo <rule>` takes it back everywhere.
+- **Your choices stay yours.** `"overrideScope": "main"`, `"subagents"` or
+  `"both"` in `~/.optimaizr/config.json` says where switches may apply, and
+  `"neverOverride": ["opus", "agent:Explore"]` pins models and agent types
+  the mod never touches. `/optimaizr` shows the scope.
 
 ## Options
 
@@ -72,7 +76,8 @@ It reads the usage figures Claude Code already shows you (cost, token counts,
 context fill, plan windows) and the commands Claude runs, kept in memory for
 the retry guard. It never reads your prompts or file contents and makes no
 network calls of its own. It
-reads `~/.optimaizr/overrides.json` and `~/.optimaizr/window-rate.json`, and
+reads `~/.optimaizr/overrides.json`, `~/.optimaizr/window-rate.json` and
+`~/.optimaizr/config.json` (only `overrideScope` and `neverOverride`), and
 writes one small file per session to
 `~/.optimaizr/mod/sessions`, which is how `optimaizr live` knows it is running.
 That file also carries Claude Code's own 5-hour and weekly meters, so

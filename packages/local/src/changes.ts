@@ -1,7 +1,8 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-import { type AppliedChange, sameLever } from "@optimaizr/core";
+import { type AppliedChange, SINCE_RULE, sameLever } from "@optimaizr/core";
 import { optimaizrDir } from "./ledger.js";
 import { type ModelOverride, readOverrides } from "./overrides.js";
 
@@ -12,7 +13,8 @@ import { type ModelOverride, readOverrides } from "./overrides.js";
  */
 
 export interface ChangeEntry {
-  kind: "apply" | "record" | "undo";
+  /** "forget" drops the change `ref` names, for a date or a record made by mistake. */
+  kind: "apply" | "record" | "undo" | "forget";
   rule: string;
   source?: AppliedChange["source"];
   project?: string;
@@ -20,6 +22,10 @@ export interface ChangeEntry {
   from?: string;
   to?: string;
   value?: string;
+  /** Your name for a `results --since` date. */
+  label?: string;
+  /** The id of the change a forget entry drops. */
+  ref?: string;
   at: string;
 }
 
@@ -39,7 +45,7 @@ function isEntry(v: unknown): v is ChangeEntry {
   return (
     typeof e === "object" &&
     e !== null &&
-    (e.kind === "apply" || e.kind === "record" || e.kind === "undo") &&
+    (e.kind === "apply" || e.kind === "record" || e.kind === "undo" || e.kind === "forget") &&
     typeof e.rule === "string" &&
     typeof e.at === "string" &&
     Number.isFinite(Date.parse(e.at))
@@ -140,8 +146,37 @@ export function appliedChanges(paths: ChangePaths = {}): AppliedChange[] {
   return changesFrom([...journal, ...extra]);
 }
 
+/**
+ * The id a change gets, stable across runs: the rule, the agent and when, and
+ * for a switch a short hash of its project, agent and model, since one `live`
+ * accept writes several at the same moment. No path is in it.
+ */
+export function changeId(
+  e: Pick<ChangeEntry, "rule" | "source" | "at" | "project" | "subagent" | "from">,
+): string {
+  const base = `${e.rule}:${e.source ?? "all"}:${e.at}`;
+  if (!e.project && e.subagent === undefined && !e.from) return base;
+  const slot = `${e.project ?? ""}|${e.subagent ?? ""}|${e.from ?? ""}`;
+  return `${base}:${createHash("sha256").update(slot).digest("hex").slice(0, 8)}`;
+}
+
+/** Entries a later forget line drops; the same date saved again after it stays. */
+function forgotten(entries: readonly ChangeEntry[]): Set<ChangeEntry> {
+  const out = new Set<ChangeEntry>();
+  entries.forEach((f, i) => {
+    if (f.kind !== "forget" || !f.ref) return;
+    for (const e of entries.slice(0, i))
+      if (e.kind !== "forget" && changeId(e) === f.ref) out.add(e);
+  });
+  return out;
+}
+
 export function changesFrom(entries: readonly ChangeEntry[]): AppliedChange[] {
-  const sorted = [...entries].sort((a, b) => a.at.localeCompare(b.at));
+  const gone = forgotten(entries);
+  // A stable sort keeps the journal's order for entries made at the same time.
+  const sorted = entries
+    .filter((e) => e.kind !== "forget" && !gone.has(e))
+    .sort((a, b) => a.at.localeCompare(b.at));
   const out: AppliedChange[] = [];
   const open: AppliedChange[] = [];
   const close = (match: (c: AppliedChange) => boolean, at: string) => {
@@ -163,7 +198,7 @@ export function changesFrom(entries: readonly ChangeEntry[]): AppliedChange[] {
       continue;
     }
     const change: AppliedChange = {
-      id: `${e.rule}:${e.source ?? "all"}:${e.at}`,
+      id: changeId(e),
       rule: e.rule,
       ...(e.source ? { source: e.source } : {}),
       ...(e.project ? { project: e.project } : {}),
@@ -171,9 +206,16 @@ export function changesFrom(entries: readonly ChangeEntry[]): AppliedChange[] {
       ...(e.from ? { from: e.from } : {}),
       ...(e.to ? { to: e.to } : {}),
       ...(e.value ? { value: e.value } : {}),
+      ...(e.label ? { label: e.label } : {}),
       how: e.kind === "record" ? "by-hand" : "optimaizr",
       at: e.at,
     };
+    // The same change written again, a date given a new label, say: the later line wins.
+    const twin = out.find((c) => c.id === change.id);
+    if (twin) {
+      if (change.label) twin.label = change.label;
+      continue;
+    }
     // Applying the same value again changes nothing, so it isn't a new period.
     const same = open.find((c) => sameLever(c, change));
     if (same && same.value === change.value && same.to === change.to) continue;
@@ -200,6 +242,51 @@ export function recordUndo(
   for (const source of new Set(undone.map((e) => e.source))) {
     recordChange({ kind: "undo", rule, ...(source ? { source } : {}), at }, file);
   }
+}
+
+/**
+ * Drop a change from results and cases: a `--since` date you are done with,
+ * or `apply --done` recorded by mistake. The line stays; a forget line hides it.
+ */
+export function forgetChange(
+  change: Pick<AppliedChange, "id" | "rule">,
+  opts: { journal?: string; now?: Date } = {},
+): void {
+  recordChange(
+    {
+      kind: "forget",
+      rule: change.rule,
+      ref: change.id,
+      at: (opts.now ?? new Date()).toISOString(),
+    },
+    opts.journal ?? changesPath(),
+  );
+}
+
+/**
+ * The `results --since` date at this time, saved once so it keeps being
+ * measured. Returns the change, and whether it was new.
+ */
+export function recordSince(
+  at: string,
+  label: string | undefined,
+  opts: { journal?: string } = {},
+): { change: AppliedChange; added: boolean } {
+  const file = opts.journal ?? changesPath();
+  const t = Date.parse(at);
+  const known = changesFrom(readChanges(file)).find(
+    (c) => c.rule === SINCE_RULE && Math.abs(Date.parse(c.at) - t) < MINUTE,
+  );
+  if (known && (!label || known.label === label)) return { change: known, added: false };
+  // A new label for a known date is written at its time, and wins.
+  const entry: ChangeEntry = {
+    kind: "record",
+    rule: SINCE_RULE,
+    ...(label ? { label } : {}),
+    at: known?.at ?? at,
+  };
+  recordChange(entry, file);
+  return { change: changesFrom([entry])[0]!, added: !known };
 }
 
 /** Changes still in place for a rule, newest first, for `undo` to journal. */

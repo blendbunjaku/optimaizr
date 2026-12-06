@@ -14,6 +14,7 @@ import {
   cmdWhy,
 } from "./commands/analyze.js";
 import { cmdApply, cmdShow, cmdSimulate } from "./commands/apply.js";
+import { cmdCases } from "./commands/cases.js";
 import { cmdChangelog } from "./commands/changelog.js";
 import { cmdGuard, cmdGuardHook } from "./commands/guard.js";
 import { cmdImport } from "./commands/import.js";
@@ -121,6 +122,9 @@ async function run(args: ReturnType<typeof parseArgs>): Promise<void> {
     case "results":
     case "result":
       return cmdResults(args);
+    case "cases":
+    case "case":
+      return cmdCases(args);
     case "mod":
     case "mods":
       return cmdMod(args);

@@ -7,6 +7,7 @@ export * from "./shared.js";
 export * from "./status.js";
 export {
   CLI_VERSION,
+  cliLine,
   compactOff,
   compactOn,
   findCli,
@@ -17,4 +18,4 @@ export {
 } from "./actions.js";
 export { buildSnapshot, emptySnapshot, guardNow } from "./snapshot.js";
 export { createLiveWatch, DONE_ALERT_MS, expiringMinutes } from "./live.js";
-export { convoState, esc, render } from "../webview/render.js";
+export { caseTally, convoState, esc, render } from "../webview/render.js";

@@ -12,7 +12,6 @@ import {
   findWaste,
   green,
   likelyMonthly,
-  measureResults,
   OPENCODE_V2_WARNING,
   recoverableAnnual,
   recoverableMonthly,
@@ -38,7 +37,7 @@ import {
   toRecommendations,
   usd,
 } from "@optimaizr/core";
-import { appliedChanges, readReceipts } from "@optimaizr/local";
+import { appliedChanges, measureSaved, readReceipts } from "@optimaizr/local";
 import { Args, num } from "../args.js";
 import { emptyNotice, load, stripFns, summaryOptions } from "../data.js";
 import { planLimitUsd, shareRate } from "../share.js";
@@ -353,7 +352,7 @@ export async function cmdMetrics(args: Args): Promise<void> {
     changes.length > 0 && args.flags.days
       ? await load({ ...args, flags: { ...args.flags, days: String(resultsDays(changes)) } })
       : data;
-  const results = measureResults(history, changes).results;
+  const results = measureSaved(history, changes).results;
   const m = computeMetrics(data, findings, recs, { changes, results });
 
   if (args.flags.json) {

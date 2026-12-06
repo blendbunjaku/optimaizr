@@ -29,6 +29,22 @@ export interface ResultItem {
   since: string;
   verdict: "working" | "worse" | "unclear" | "none" | "too-early" | "no-baseline";
   text: string;
+  /** Where its case stands, as `optimaizr cases` says it. Missing in a snapshot from 0.1.3. */
+  state?: CaseItemState;
+  /** What to type after `optimaizr cases` for this one. */
+  handle?: string;
+  /** "$4.10 saved since, measured": never an estimate. */
+  measured?: string | null;
+}
+
+export type CaseItemState =
+  "measuring" | "no-baseline" | "proven" | "no-change" | "unclear" | "worse" | "kept";
+
+/** A verdict that settled since any surface last told it, for one notification. */
+export interface LandedVerdict {
+  name: string;
+  state: CaseItemState;
+  text: string;
 }
 
 export interface GuardCatch {
@@ -73,6 +89,10 @@ export interface Snapshot {
   compaction: { at: number | null; ours: boolean; since: string | null };
   guard: { on: boolean; catches: number; savedUsd: number; recent: GuardCatch[] };
   results: ResultItem[];
+  /** Where every case stands, as the profile's "Cases:" line counts them. */
+  cases?: { waiting: number; measuring: number; proven: number; toReview: number };
+  /** Verdicts this snapshot was the first to see. Only the window that worked it out says them. */
+  landed?: LandedVerdict[];
   /** "Last 7 days: ..." from weekCompare, or null without two weeks behind it. */
   week: string | null;
   /** Claude Code's Fable limit while it holds: when Fable was refused and when it is back. */
@@ -139,6 +159,7 @@ export type FromView =
   | { type: "done"; rule: string }
   | { type: "undoDone"; rule: string }
   | { type: "openReport" }
+  | { type: "cases"; review: boolean }
   | { type: "openSettings" }
   | { type: "link"; url: string };
 

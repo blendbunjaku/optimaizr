@@ -67,7 +67,7 @@ export function rule(width = 66): string {
   return dim("-".repeat(width));
 }
 
-function visible(s: string): number {
+export function visible(s: string): number {
   return s.replace(ANSI_RE, "").length;
 }
 
@@ -694,7 +694,7 @@ const WORTH_LISTING_USD = 0.25;
 
 export function renderProfile(
   p: Profile,
-  opts: { week?: string | null; kept?: string | null } = {},
+  opts: { week?: string | null; kept?: string | null; cases?: string | null } = {},
 ): string {
   const out: string[] = [];
   out.push("");
@@ -709,11 +709,12 @@ export function renderProfile(
   // What you changed comes first, so a second run starts where the first left off.
   if (p.applied.length > 0) out.push(...renderApplied(p.applied), "");
   // The week in a line, and what guard kept: the reason to come back on a Monday.
-  if (opts.week || opts.kept) {
+  if (opts.week || opts.kept || opts.cases) {
     if (opts.week) {
       for (const line of wrap(`Last 7 days: ${opts.week}.`, 76)) out.push(`  ${dim(line)}`);
     }
     if (opts.kept) out.push(`  ${dim("Guard:")} ${green(opts.kept)} ${dim("in the last 7 days.")}`);
+    if (opts.cases) out.push(`  ${dim("Cases:")} ${opts.cases}   ${blue("optimaizr cases")}`);
     out.push("");
   }
   if (p.firstLook) {
@@ -969,6 +970,7 @@ export function changeName(c: AppliedChange): string {
     const who = c.source ? `${AGENT_NAME[c.source] ?? c.source} at ` : "at ";
     return `${label}: ${who}${Math.round(compactPointOf(c) / 1000)}K`;
   }
+  if (c.rule === "cold-resume" && c.value === "guard") return `${label}: guard on`;
   if (c.to) {
     const from = c.from ? `${modelLabel(c.from)} -> ` : "";
     return `${label}: ${from}${modelLabel(c.to)}${c.project ? ` in ${projectName(c.project)}` : ""}`;
@@ -1039,7 +1041,7 @@ function sinceWhen(iso: string, now: number): string {
   return `${localDay(iso)}, ${d === 0 ? "today" : d === 1 ? "yesterday" : `${d} days ago`}`;
 }
 
-function verdictLine(r: ChangeResult): string {
+export function verdictLine(r: ChangeResult): string {
   const both = spread(r);
   const base = both
     ? `the ${r.range!.shortest} to ${days(r.range!.longest)} before`
@@ -1188,8 +1190,8 @@ export function renderResults(
   return out.join("\n");
 }
 
-/** How a change is going in a few words, for the profile. */
-function appliedState(r: ChangeResult): string {
+/** How a change is going in a few words, for the profile and `cases`. */
+export function appliedState(r: ChangeResult): string {
   switch (r.verdict) {
     case "too-early":
       return r.progress.readyAround
@@ -1367,12 +1369,22 @@ function renderPieces(t: PieceTally, totalUsd: number): string[] {
       `    ${pad("fix loops", 24)}${t.fixLoops} · ${usd(t.fixUsd)} ${dim(`(${pct(share)} of spend)`)}`,
     );
   }
+  if (t.reopened > 0) {
+    const share = totalUsd > 0 ? t.reworkUsd / totalUsd : 0;
+    out.push(
+      `    ${pad("rework", 24)}${t.reopened} · ${usd(t.reworkUsd)} ${dim(`(${pct(share)} of spend)`)}`,
+    );
+  }
   out.push(
     `    ${dim("Pass or fail: what the last test, build or typecheck printed. A fix loop: a check")}`,
   );
   out.push(
-    `    ${dim("failed, files changed, the same check passed. Claude Code and Codex only.")}`,
+    `    ${dim("failed, files changed, the same check passed. Rework: a later piece in the same")}`,
   );
+  out.push(
+    `    ${dim("project that starts on a failing check within a day of a pass, charged back to")}`,
+  );
+  out.push(`    ${dim("it up to its first pass. Claude Code and Codex only.")}`);
   if (judgedPieces(t) < MIN_PIECES) {
     out.push(
       `    ${dim(`Only ${judgedPieces(t)} judged by a check so far, so read this as a first look.`)}`,

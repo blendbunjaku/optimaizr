@@ -722,3 +722,69 @@ test("results: with nothing applied, points at --since too", { skip: !fs.existsS
   assert.match(r.out, /No changes to measure yet/);
   assert.match(r.out, /optimaizr results --since <date> +before and after any other change/);
 });
+
+/** The CLI in a home whose Claude Code transcripts are `records`, kept across calls. */
+function sinceHome(records) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "optimaizr-since-saved-"));
+  const dir = path.join(home, ".claude", "projects", "-w");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, "s1.jsonl"),
+    records.map((r) => JSON.stringify(r)).join("\n") + "\n",
+  );
+  const run = (...argv) => {
+    const r = spawnSync(process.execPath, [CLI, ...argv], {
+      env: {
+        ...process.env,
+        HOME: home,
+        XDG_DATA_HOME: path.join(home, ".local", "share"),
+        CLAUDE_CONFIG_DIR: path.join(home, ".claude"),
+        CODEX_HOME: path.join(home, ".codex"),
+        OPTIMAIZR_DIR: path.join(home, ".optimaizr"),
+        OPTIMAIZR_NO_UPDATE_CHECK: "1",
+        NO_COLOR: "1",
+      },
+      cwd: home,
+      encoding: "utf8",
+    });
+    return { code: r.status, out: strip(r.stdout) };
+  };
+  const journal = () => readChanges(path.join(home, ".optimaizr", "changes.jsonl"));
+  return { run, journal };
+}
+
+test(
+  "results --since: a date with usage around it is saved as a case, once, and forget drops it",
+  { skip: !fs.existsSync(CLI) },
+  () => {
+    const script = [];
+    for (let i = 0; i < 3; i++) script.push({ prompt: `before ${i}` }, { write: 500 });
+    script.push({ prompt: "after 0", gap: 120 }, { write: 500 });
+    for (let i = 1; i < 3; i++) script.push({ prompt: `after ${i}` }, { write: 500 });
+    const { run, journal } = sinceHome(transcript("s1", script));
+    const date = "2026-09-20T11:00:00Z";
+
+    const first = run("results", "--since", date, "--label", "rtk");
+    assert.equal(first.code, 0, first.out);
+    assert.match(
+      first.out,
+      /Saved as a case, so it keeps being measured: optimaizr cases\n {2}Drop it: optimaizr cases forget rtk\n/,
+    );
+    assert.deepEqual(
+      journal().map((e) => [e.kind, e.rule, e.label]),
+      [["record", "since", "rtk"]],
+    );
+
+    // The same date again is the same case: nothing new is written or said.
+    const again = run("results", "--since", date);
+    assert.doesNotMatch(again.out, /Saved as a case/);
+    assert.equal(journal().length, 1);
+    assert.match(run("cases").out, /rtk/);
+
+    const gone = run("cases", "forget", "rtk");
+    assert.equal(gone.code, 0, gone.out);
+    assert.match(gone.out, /Forgot/);
+    assert.doesNotMatch(run("cases").out, /rtk/);
+    assert.match(run("results", "--since", date).out, /Saved as a case/);
+  },
+);

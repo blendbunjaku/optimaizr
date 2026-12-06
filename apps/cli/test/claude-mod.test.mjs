@@ -12,6 +12,7 @@ import {
   claudeSettingsRewriter,
   describeClaudeOverride,
   overrideFor,
+  overridePolicy,
   projectRoot,
   readModSessions,
   readOverrides,
@@ -24,6 +25,9 @@ const ago = (ms) => new Date(NOW.getTime() - ms).toISOString();
 function tempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "optimaizr-mod-"));
 }
+
+// The rewriter reads overrideScope from config.json; never the real one here.
+process.env.OPTIMAIZR_DIR = tempDir();
 
 /** A sessions folder holding what the mod would have written. */
 function sessions(...list) {
@@ -310,4 +314,79 @@ test("a finding over Opus and Sonnet applies, each model to its own step down", 
       ["claude-sonnet-5-5", "claude-haiku-4-5"],
     ],
   );
+});
+
+/* Where switches may apply (#24) */
+
+function policyRun(slices, policy) {
+  const file = path.join(tempDir(), "overrides.json");
+  const r = claudeModRewriter({
+    file,
+    sessionsDir: sessions({ id: "s1", seenAt: ago(5_000) }),
+    now: () => NOW,
+    policy,
+  });
+  const f = finding(slices);
+  return {
+    outcome: accept(f, { rewriters: [r], traffic: f.traffic }),
+    written: readOverrides(file),
+  };
+}
+
+test("overrideScope main leaves subagents alone, and says why when that is all there was", () => {
+  const { outcome, written } = policyRun([slice({ subagent: true })], { scope: "main", never: [] });
+  assert.equal(outcome.kind, "queued");
+  assert.match(
+    outcome.reason,
+    /overrideScope or neverOverride in ~\/\.optimaizr\/config\.json rules this switch out/,
+  );
+  assert.deepEqual(written, []);
+});
+
+test("overrideScope subagents switches only subagents, and pins an unsplit slice to them", () => {
+  const both = policyRun([slice({ subagent: true }), slice({ subagent: false })], {
+    scope: "subagents",
+    never: [],
+  });
+  assert.equal(both.outcome.kind, "applied");
+  assert.deepEqual(
+    both.written.map((o) => o.subagent),
+    [true],
+  );
+
+  // Traffic not split by agent: the switch is written for subagents only.
+  const unsplit = policyRun([slice({ subagent: undefined })], { scope: "subagents", never: [] });
+  assert.equal(unsplit.written.length, 1);
+  assert.equal(unsplit.written[0].subagent, true);
+  const open = policyRun([slice({ subagent: undefined })], { scope: "both", never: [] });
+  assert.equal("subagent" in open.written[0], false);
+});
+
+test("neverOverride pins a model by part of its id or its name; agent entries wait for the request", () => {
+  for (const never of [["opus"], ["opus 5.5"], ["claude-opus-5"]]) {
+    const { outcome, written } = policyRun([slice()], { scope: "both", never });
+    assert.equal(outcome.kind, "queued", never[0]);
+    assert.deepEqual(written, [], never[0]);
+  }
+  assert.equal(policyRun([slice()], { scope: "both", never: ["haiku"] }).written.length, 1);
+  // The mod reads the subagent's type per request; at write time it can't rule one out.
+  assert.equal(policyRun([slice()], { scope: "both", never: ["agent:explore"] }).written.length, 1);
+});
+
+test("overridePolicy reads config.json the way the mod does, and a bad value falls back", () => {
+  const dir = tempDir();
+  const file = path.join(dir, "config.json");
+  assert.deepEqual(overridePolicy(file), { scope: "both", never: [] }, "no file");
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      overrideScope: "subagents",
+      neverOverride: [" Opus ", "agent:Explore", "", 3],
+    }),
+  );
+  assert.deepEqual(overridePolicy(file), { scope: "subagents", never: ["opus", "agent:explore"] });
+  fs.writeFileSync(file, JSON.stringify({ overrideScope: "everywhere", neverOverride: "opus" }));
+  assert.deepEqual(overridePolicy(file), { scope: "both", never: [] });
+  fs.writeFileSync(file, "{");
+  assert.deepEqual(overridePolicy(file), { scope: "both", never: [] });
 });

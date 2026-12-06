@@ -4,6 +4,7 @@ import * as vscode from "vscode";
 import {
   type ActionResult,
   CLI_VERSION,
+  cliLine,
   compactOff,
   compactOn,
   findCli,
@@ -15,7 +16,15 @@ import {
 } from "./actions.js";
 import { clip } from "./format.js";
 import { createLiveWatch, expiringMinutes, type LiveNotice, type LiveWatch } from "./live.js";
-import { coldText, doneText, expiringText, guardCatchText, longText } from "./notices.js";
+import {
+  coldText,
+  doneText,
+  expiringText,
+  guardCatchText,
+  longText,
+  toLookAt,
+  verdictText,
+} from "./notices.js";
 import {
   claim,
   inFolders,
@@ -25,7 +34,7 @@ import {
   writeCachedSnapshot,
 } from "./shared.js";
 import { statusView } from "./status.js";
-import type { FromView, Snapshot, ToView, ViewState } from "./types.js";
+import type { FromView, LandedVerdict, Snapshot, ToView, ViewState } from "./types.js";
 import { type Host, openReport, post, SidebarProvider } from "./view.js";
 
 /** A snapshot another window made this recently is used as is. */
@@ -128,6 +137,8 @@ class Hub implements Host {
       const s = await runWorker(path.join(this.root.fsPath, "dist", "worker.js"), days);
       writeCachedSnapshot(s);
       this.take(s);
+      // Only the window that worked it out says a verdict; the others read the cache.
+      if (s.landed?.length) void this.verdicts(s.landed);
     } catch (err) {
       this.error = err instanceof Error ? err.message : String(err);
     } finally {
@@ -162,6 +173,43 @@ class Hub implements Host {
     if (pick) void vscode.commands.executeCommand("optimaizr.home.focus");
   }
 
+  /** A change's reading settled: said once, here or in the CLI, whichever sees it first. */
+  private async verdicts(landed: readonly LandedVerdict[]): Promise<void> {
+    if (!cfg().get<boolean>("alerts.verdict", true)) return;
+    const open = "Open savings";
+    const decide = "Decide in a terminal";
+    const look = landed.some(toLookAt);
+    const pick = await vscode.window.showInformationMessage(
+      verdictText(landed),
+      ...(look ? [decide, open] : [open]),
+    );
+    if (pick === decide) void this.openCases(true);
+    if (pick === open) this.focus();
+  }
+
+  /** `optimaizr cases` in a terminal, where keep and undo are typed, not clicked. */
+  async openCases(review: boolean): Promise<void> {
+    const args = review ? "cases review" : "cases";
+    const bin = findCli(cliPath());
+    this.cli = bin ? "found" : "missing";
+    if (bin) {
+      const term = vscode.window.createTerminal({ name: "optimAIzr" });
+      term.show();
+      term.sendText(cliLine(bin, cliPath(), args));
+      return;
+    }
+    const install = "Install and open";
+    const pick = await vscode.window.showInformationMessage(
+      `Cases live in the optimAIzr CLI, which is not on this machine yet. Install optimaizr ${CLI_VERSION} with npm and open them?`,
+      install,
+      "Not now",
+    );
+    if (pick !== install) return;
+    const term = vscode.window.createTerminal({ name: "optimAIzr" });
+    term.show();
+    term.sendText(`npm i -g optimaizr@${CLI_VERSION} && optimaizr ${args}`);
+  }
+
   /* What the views ask for */
 
   handle(m: FromView): void {
@@ -188,6 +236,9 @@ class Hub implements Host {
         break;
       case "openReport":
         openReport(this.root, this);
+        break;
+      case "cases":
+        void this.openCases(m.review);
         break;
       case "openSettings":
         void vscode.commands.executeCommand(

@@ -14,6 +14,12 @@ export const PIECE_GAP_MS = 2 * 3_600_000;
 /** Fewer judged pieces than this on a side and the per-piece rows stay out. */
 export const MIN_PIECES = 5;
 
+/**
+ * A later piece in the same project that starts on a failing check within this
+ * long reopens the one before it, if that one ended on a pass.
+ */
+export const REOPEN_WINDOW_MS = 24 * 3_600_000;
+
 /** Checks that say the work is done. Lint only tidies, so it never decides. */
 const DECIDES: ReadonlySet<CheckKind> = new Set(["test", "build", "typecheck"]);
 
@@ -47,6 +53,12 @@ export interface WorkPiece {
   fixLoops: number;
   /** What those loops cost, from the call after the failure to the one that passed. */
   fixUsd: number;
+  /** Later pieces that reopened this one: what they cost up to their first pass. */
+  reworkUsd: number;
+  /** This piece reopened an earlier one: its cost up to its first pass, charged back there. */
+  chargedBackUsd: number;
+  /** The part of chargedBackUsd not already in a fix loop, so no call counts twice. */
+  chargedOutsideLoopsUsd: number;
 }
 
 /** A piece's calls in order, subagents placed by time. */
@@ -83,12 +95,20 @@ function changesFiles(t: ToolCall): boolean {
   return !t.check && commandOf(t) !== null && isMutating(t);
 }
 
-function judge(
-  events: readonly UsageEvent[],
-): Pick<WorkPiece, "edits" | "checks" | "outcome" | "fixLoops" | "fixUsd"> {
+interface Judged extends Pick<WorkPiece, "edits" | "checks" | "outcome" | "fixLoops" | "fixUsd"> {
+  /** What the first readable check said, which tells a reopened piece. */
+  first: "passed" | "failed" | null;
+  /** The call holding the first passing check. */
+  firstPass: number | null;
+  inLoop: ReadonlySet<number>;
+}
+
+function judge(events: readonly UsageEvent[]): Judged {
   let edits = 0;
   let checks = 0;
   let last: "passed" | "failed" | null = null;
+  let first: "passed" | "failed" | null = null;
+  let firstPass: number | null = null;
   // Per kind, where its oldest open failure was and whether files changed since.
   const open = new Map<CheckKind, { at: number; changed: boolean }>();
   const inLoop = new Set<number>();
@@ -103,6 +123,8 @@ function judge(
       checks++;
       if (run.outcome === "unknown") continue;
       last = run.outcome === "pass" ? "passed" : "failed";
+      first ??= last;
+      if (last === "passed") firstPass ??= i;
       const was = open.get(run.kind);
       if (run.outcome === "fail") {
         if (!was) open.set(run.kind, { at: i, changed: false });
@@ -119,7 +141,49 @@ function judge(
   const outcome: PieceOutcome = last ?? (checks > 0 ? "unknown" : "unchecked");
   let fixUsd = 0;
   for (const j of inLoop) fixUsd += events[j]!.cost.total;
-  return { edits, checks, outcome, fixLoops, fixUsd };
+  return { edits, checks, outcome, fixLoops, fixUsd, first, firstPass, inLoop };
+}
+
+interface Built {
+  piece: WorkPiece;
+  events: readonly UsageEvent[];
+  judged: Judged;
+}
+
+/**
+ * Rework: a piece that ended on a pass, then a later one in the same project
+ * whose first check fails. The later one's cost up to its first pass is charged
+ * back, since the earlier work was not done after all.
+ */
+function chargeBack(built: readonly Built[]): void {
+  const byPlace = new Map<string, Built[]>();
+  for (const b of built) {
+    const key = `${b.piece.source}\0${b.piece.project}`;
+    const list = byPlace.get(key);
+    if (list) list.push(b);
+    else byPlace.set(key, [b]);
+  }
+  for (const list of byPlace.values()) {
+    list.sort((x, y) => x.piece.firstTs.localeCompare(y.piece.firstTs));
+    for (let i = 1; i < list.length; i++) {
+      const prev = list[i - 1]!.piece;
+      const cur = list[i]!;
+      if (prev.outcome !== "passed" || cur.judged.first !== "failed") continue;
+      const gap = Date.parse(cur.piece.firstTs) - Date.parse(prev.lastTs);
+      if (gap < 0 || gap > REOPEN_WINDOW_MS) continue;
+      const upTo = cur.judged.firstPass ?? cur.events.length - 1;
+      let charged = 0;
+      let outside = 0;
+      for (let j = 0; j <= upTo; j++) {
+        const usd = cur.events[j]!.cost.total;
+        charged += usd;
+        if (!cur.judged.inLoop.has(j)) outside += usd;
+      }
+      cur.piece.chargedBackUsd = charged;
+      cur.piece.chargedOutsideLoopsUsd = outside;
+      prev.reworkUsd += charged;
+    }
+  }
 }
 
 /**
@@ -135,12 +199,13 @@ export function workPieces(events: readonly UsageEvent[]): WorkPiece[] {
     else bySession.set(e.sessionId, [e]);
   }
 
-  const out: WorkPiece[] = [];
+  const built: Built[] = [];
   for (const [sessionId, list] of bySession) {
     splitConversation(list).forEach((piece, part) => {
       const main = piece.filter((e) => !e.isSubagent);
       if (main.length === 0) return;
-      out.push({
+      const judged = judge(piece);
+      const p: WorkPiece = {
         sessionId,
         part,
         project: main[0]!.project,
@@ -153,11 +218,20 @@ export function workPieces(events: readonly UsageEvent[]): WorkPiece[] {
         costUsd: piece.reduce((s, e) => s + e.cost.total, 0),
         prompts: new Set(main.flatMap((e) => (e.turnId ? [e.turnId] : []))).size,
         calls: piece.length,
-        ...judge(piece),
-      });
+        edits: judged.edits,
+        checks: judged.checks,
+        outcome: judged.outcome,
+        fixLoops: judged.fixLoops,
+        fixUsd: judged.fixUsd,
+        reworkUsd: 0,
+        chargedBackUsd: 0,
+        chargedOutsideLoopsUsd: 0,
+      };
+      built.push({ piece: p, events: piece, judged });
     });
   }
-  return out.sort((a, b) => a.firstTs.localeCompare(b.firstTs));
+  chargeBack(built);
+  return built.map((b) => b.piece).sort((a, b) => a.firstTs.localeCompare(b.firstTs));
 }
 
 export interface PieceTally {
@@ -167,21 +241,27 @@ export interface PieceTally {
   unknown: number;
   unchecked: number;
   costUsd: number;
-  /** Median cost of a piece that ended on a pass; null under MIN_PIECES of them. */
+  /** Median cost of a piece ending on a pass, rework in; null under MIN_PIECES of them. */
   finishedUsd: number | null;
   fixLoops: number;
   fixUsd: number;
+  /** Pieces that reopened an earlier one, and what they cost up to their first pass. */
+  reopened: number;
+  reworkUsd: number;
+  /** Fix loops and rework together, each call once. */
+  fixOrReworkUsd: number;
 }
 
 export function tallyPieces(pieces: readonly WorkPiece[]): PieceTally {
   const count = (o: PieceOutcome) => pieces.filter((p) => p.outcome === o).length;
+  // A piece charged back whole is part of the one it reopened, not a piece of its own.
   const finished = pieces
-    .filter((p) => p.outcome === "passed")
-    .map((p) => p.costUsd)
+    .filter((p) => p.outcome === "passed" && p.chargedBackUsd < p.costUsd - 1e-9)
+    .map((p) => p.costUsd - p.chargedBackUsd + p.reworkUsd)
     .sort((a, b) => a - b);
   return {
     pieces: pieces.length,
-    passed: finished.length,
+    passed: count("passed"),
     failed: count("failed"),
     unknown: count("unknown"),
     unchecked: count("unchecked"),
@@ -189,6 +269,9 @@ export function tallyPieces(pieces: readonly WorkPiece[]): PieceTally {
     finishedUsd: finished.length >= MIN_PIECES ? finished[Math.floor(finished.length / 2)]! : null,
     fixLoops: pieces.reduce((s, p) => s + p.fixLoops, 0),
     fixUsd: pieces.reduce((s, p) => s + p.fixUsd, 0),
+    reopened: pieces.filter((p) => p.chargedBackUsd > 0).length,
+    reworkUsd: pieces.reduce((s, p) => s + p.chargedBackUsd, 0),
+    fixOrReworkUsd: pieces.reduce((s, p) => s + p.fixUsd + p.chargedOutsideLoopsUsd, 0),
   };
 }
 

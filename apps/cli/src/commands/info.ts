@@ -171,7 +171,15 @@ export function cmdPrivacy(): void {
     ],
     [
       "Change history",
-      `${optimaizrDir()}/changes.jsonl - which change, to what and when, for 'optimaizr results'. No usage, prompts or code.`,
+      `${optimaizrDir()}/changes.jsonl - which change, to what and when, for 'optimaizr results', plus each 'results --since' date with its label. No usage, prompts or code.`,
+    ],
+    [
+      "Cases",
+      `${optimaizrDir()}/cases.jsonl - rule names, change ids, estimated dollars, verdicts and your dismiss reasons. No paths, prompts or code.`,
+    ],
+    [
+      "Baselines",
+      `${optimaizrDir()}/baselines.json - the days before each change as totals, so a reading outlives the logs. No paths, prompts or code.`,
     ],
     ["Retention", `Until you delete it. 'rm -rf ${optimaizrDir()}' removes everything.`],
   ];
@@ -330,6 +338,22 @@ export const HELP_GROUPS: Array<{ title: string; more?: boolean; commands: HelpE
             "the same for a change made anywhere else, like rtk or a new CLAUDE.md",
           ],
           ["--label <name>", "with --since: what to call it"],
+        ],
+      },
+      {
+        cmd: "optimaizr cases",
+        what: "each change from finding to verdict: waiting, measuring, proven",
+        aliases: ["case"],
+        flags: [
+          ["<rule|id>", "one case: difficulty, trade-off, what success looks like"],
+          ["approve <rule>", "make the change, as apply does"],
+          ["done <rule>", "you made it yourself: measure it from now"],
+          ["dismiss <rule> --reason R", "too-small, trade-off, done-already or not-now"],
+          ["reopen <rule>", "list a dismissed one again"],
+          ["keep <rule|id>", "you saw the verdict and it stays"],
+          ["forget <id|label>", "drop a --since date or a record made by mistake"],
+          ["review", "go through each verdict: keep, undo or skip"],
+          ["--all", "also the dismissed and undone ones"],
         ],
       },
       {

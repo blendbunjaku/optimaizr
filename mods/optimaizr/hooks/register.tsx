@@ -6,6 +6,8 @@ import type {
   TurnStepResult,
 } from "claude-code";
 import {
+  allowed,
+  ANYWHERE,
   bar,
   cacheNote,
   carryCost,
@@ -31,10 +33,13 @@ import {
   meterColor,
   meterText,
   modelLabel,
+  namesAgents,
   OPENING_MESSAGES,
   type Override,
   parseOverrides,
+  parsePolicy,
   parseWindowRate,
+  type Policy,
   PAYBACK_REQUESTS,
   paybackRequests,
   percent,
@@ -65,7 +70,7 @@ import {
 // It reads usage figures and the commands Claude runs, never prompt text or file
 // contents. The one text it keeps is the note /optimaizr handoff asks Claude for.
 
-const VERSION = "0.14.0";
+const VERSION = "0.15.0";
 // The HUD /optimaizr hud opens beside the conversation.
 const PANE = "optimaizr";
 // overrides.json is read again at most this often, so `optimaizr undo` lands fast.
@@ -104,6 +109,10 @@ const state = {
   window: undefined as Window | undefined,
   turn: null as Turn | null,
   overrides: [] as Override[],
+  // overrideScope and neverOverride from config.json, read with the overrides.
+  policy: ANYWHERE as Policy,
+  // Subagent types by id, looked up only when neverOverride names one.
+  agentTypes: new Map<string, string | undefined>(),
   readAt: -Infinity,
   // Switches that moved at least one request in this session, by slot.
   applied: new Map<string, Override>(),
@@ -363,7 +372,34 @@ async function switches($: Api): Promise<Override[]> {
   state.readAt = now;
   const text = await $.fs.read(`${state.dir}/overrides.json`).catch(() => "");
   state.overrides = parseOverrides(typeof text === "string" ? text : "");
+  const config = await $.fs.read(`${state.dir}/config.json`).catch(() => "");
+  state.policy = typeof config === "string" && config ? parsePolicy(config) : ANYWHERE;
   return state.overrides;
+}
+
+/** A subagent's type, for `agent:<type>` entries of neverOverride. */
+async function agentType($: Api, id: string): Promise<string | undefined> {
+  if (!state.agentTypes.has(id)) {
+    const agents = await $.agent.list().catch(() => []);
+    for (const a of agents) state.agentTypes.set(a.id, a.type);
+    // Forks like compaction are listed nowhere: looked up once, left alone.
+    if (!state.agentTypes.has(id)) state.agentTypes.set(id, undefined);
+  }
+  return state.agentTypes.get(id);
+}
+
+/** The switches this request may take: none while paused or ruled out by the policy. */
+async function switchesFor(
+  $: Api,
+  req: { model: string; subagent: boolean },
+  agentId: string | undefined,
+): Promise<Override[]> {
+  if (state.paused) return [];
+  const list = await switches($).catch(() => []);
+  if (list.length === 0) return list;
+  const p = state.policy;
+  const type = agentId !== undefined && namesAgents(p) ? await agentType($, agentId) : undefined;
+  return allowed(p, { ...req, ...(type !== undefined ? { agentType: type } : {}) }) ? list : [];
 }
 
 /** Fold an unswitched main request into the session's average. */
@@ -494,7 +530,7 @@ export const register: Register = (on, options) => {
       subagent: e.agentId !== undefined,
       ...(e.effort !== undefined ? { effort: e.effort } : {}),
     };
-    const list = state.paused ? [] : await switches($).catch(() => []);
+    const list = await switchesFor($, req, e.agentId);
     const sw = switchFor(list, req);
     let model = sw && !state.refused.has(sw.to) ? sw : undefined;
 
@@ -787,6 +823,7 @@ export const register: Register = (on, options) => {
         now: await $.clock.now(),
         switches: here,
         paused: state.paused,
+        policy: state.policy,
         ...(state.saved !== undefined ? { saved: state.saved } : {}),
         held: state.held,
         turns: state.turnCosts,
@@ -983,7 +1020,8 @@ function waitingNote(): string | null {
   const back = Number.isFinite(w.payback)
     ? `pays back in ~${Math.ceil(w.payback)} requests`
     : "would not pay back";
-  return `waiting   ${describeSwitch(w.o)} · reload ${usd(w.reload)} ${back} · subagents switch now`;
+  const subs = state.policy.scope === "main" ? "" : " · subagents switch now";
+  return `waiting   ${describeSwitch(w.o)} · reload ${usd(w.reload)} ${back}${subs}`;
 }
 
 /** Switches that moved a request here and are still in overrides.json. */

@@ -4,7 +4,9 @@ import {
   analyze,
   bold,
   borrowedGap,
+  buildCases,
   buildProfile,
+  CASE_MIN_USD,
   cardData,
   claudeConfigDir,
   type Dataset,
@@ -13,7 +15,6 @@ import {
   green,
   guardSaved,
   localTime,
-  measureResults,
   parsePlan,
   planView,
   red,
@@ -25,13 +26,22 @@ import {
   savedText,
   sessionBlocks,
   summarize,
+  tallyCases,
+  tallyText,
   usd,
   weekCompare,
   weekText,
   wrap as wrapText,
   yellow,
 } from "@optimaizr/core";
-import { appliedChanges, latestClaudeWindows, optimaizrDir, readReceipts } from "@optimaizr/local";
+import {
+  appliedChanges,
+  latestClaudeWindows,
+  measureSaved,
+  optimaizrDir,
+  readCaseEvents,
+  readReceipts,
+} from "@optimaizr/local";
 import type { Args } from "../args.js";
 import { budgetOf, planNote, resolvePlan } from "../config.js";
 import { shareRate } from "../share.js";
@@ -171,7 +181,7 @@ export async function cmdCard(args: Args): Promise<void> {
     findings,
     undefined,
     planOptions(args, data).options,
-    { changes, results: measureResults(data, changes).results },
+    { changes, results: measureSaved(data, changes).results },
   );
   const recent = args.flags.days
     ? data
@@ -220,7 +230,8 @@ export async function cmdProfile(args: Args): Promise<void> {
     changes.length > 0 && args.flags.days
       ? await load({ ...args, flags: { ...args.flags, days: String(resultsDays(changes)) } })
       : data;
-  const results = measureResults(history, changes).results;
+  const results = measureSaved(history, changes).results;
+  const cases = buildCases({ findings, changes, results, events: readCaseEvents() });
   const profile = buildProfile(
     data,
     summary,
@@ -245,6 +256,7 @@ export async function cmdProfile(args: Args): Promise<void> {
           ...profile,
           detectedPlan: plan.choice.detected,
           fableLimit: fableStop(data.limitHits ?? []),
+          cases: tallyCases(cases, CASE_MIN_USD),
           errors,
         },
         null,
@@ -263,6 +275,7 @@ export async function cmdProfile(args: Args): Promise<void> {
     renderProfile(profile, {
       week: week ? weekText(week) : null,
       kept: savedText(guardSaved(readReceipts(Date.now() - 7 * 86_400_000))),
+      cases: tallyText(tallyCases(cases, CASE_MIN_USD)),
     }),
   );
   const fable = fableLine(data);

@@ -349,3 +349,27 @@ test("a command's --help shows its own flags", { skip }, async () => {
   assert.match((await runCli(["help", "watch"], fixtureHome(null))).stdout, /--backfill N/);
   assert.doesNotMatch((await runCli(["privacy", "--help"], fixtureHome(null))).stdout, /--days/);
 });
+
+test("profile says where the cases stand, and --json carries the tally", { skip }, async () => {
+  const env = fixtureHome(oversizedRecords());
+  fs.mkdirSync(env.OPTIMAIZR_DIR, { recursive: true });
+  const at = new Date(Date.now() - 2 * 86_400_000).toISOString();
+  fs.writeFileSync(
+    path.join(env.OPTIMAIZR_DIR, "changes.jsonl"),
+    JSON.stringify({ kind: "record", rule: "model-default", at }) + "\n",
+  );
+  const { code, stdout } = await runCli(["profile"], env);
+  assert.equal(code, 0, stdout);
+  assert.match(stdout, /Cases: (\d+ waiting · )?1 measuring {3}optimaizr cases/);
+
+  const p = JSON.parse((await runCli(["profile", "--json"], env)).stdout);
+  assert.equal(p.cases.measuring, 1);
+  assert.equal(p.cases.proven, 0);
+  // A profile only reads cases; deciding is for `optimaizr cases`.
+  assert.equal(fs.existsSync(path.join(env.OPTIMAIZR_DIR, "cases.jsonl")), false);
+});
+
+test("profile with no cases has no Cases line", { skip }, async () => {
+  const { stdout } = await runCli(["profile"], fixtureHome(quietRecords()));
+  assert.doesNotMatch(stdout, /Cases:/);
+});

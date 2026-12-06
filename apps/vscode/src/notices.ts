@@ -1,4 +1,5 @@
 import { clip, duration, folder, money, tokens } from "./format.js";
+import type { LandedVerdict } from "./types.js";
 
 // What each heads-up says. Kept apart from the editor so the wording is tested
 // and the sidebar's guard list reads the same as the notification did.
@@ -68,4 +69,30 @@ export function windowShare(percent: number | null): string {
 
 export function doneText(workMs: number, costUsd: number, percent: number | null): string {
   return `Worked ${duration(workMs)}, ${money(costUsd)}${windowShare(percent)}.`;
+}
+
+const VERDICT_WORD: Record<LandedVerdict["state"], string> = {
+  measuring: "measuring",
+  "no-baseline": "nothing to compare with",
+  proven: "proven",
+  "no-change": "no clear effect",
+  unclear: "not clear yet",
+  worse: "costs more",
+  kept: "kept",
+};
+
+/** A verdict worth deciding on: no effect, not clear, or costing more. */
+export const toLookAt = (v: LandedVerdict) =>
+  v.state === "no-change" || v.state === "unclear" || v.state === "worse";
+
+/** One notification for the verdicts a snapshot was first to see. */
+export function verdictText(landed: readonly LandedVerdict[]): string {
+  if (landed.length === 1) {
+    const v = landed[0]!;
+    const text = v.text.charAt(0).toUpperCase() + v.text.slice(1);
+    return `New verdict on ${quoted(v.name)}: ${VERDICT_WORD[v.state]}. ${text}.`;
+  }
+  const names = landed.slice(0, 3).map((v) => `${quoted(v.name)} ${VERDICT_WORD[v.state]}`);
+  const more = landed.length > 3 ? `, and ${landed.length - 3} more` : "";
+  return `${landed.length} new verdicts on your changes: ${names.join(", ")}${more}.`;
 }

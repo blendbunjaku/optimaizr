@@ -3,7 +3,12 @@ import path from "node:path";
 import {
   type AdapterSource,
   analyze,
+  buildCases,
   buildProfile,
+  type Case,
+  CASE_MIN_USD,
+  caseHandle,
+  caseName,
   changeName,
   type ChangeResult,
   claudeConfigDir,
@@ -17,10 +22,11 @@ import {
   parsePlan,
   type PlanId,
   type Recommendation,
+  resultsDays,
   ruleLabel,
   summarize,
+  tallyCases,
   type UsageEvent,
-  measureResults,
   weekCompare,
   weekText,
   windowRate,
@@ -32,14 +38,17 @@ import {
   detectClaudePlan,
   guardApplied,
   latestClaudeWindows,
+  measureSaved,
   openChanges,
   optimaizrDir,
+  readCaseEvents,
   readMeter,
   readReceipts,
+  syncCases,
   writeWindowRate,
 } from "@optimaizr/local";
 import { GUARD_SAID, guardCatchText } from "./notices.js";
-import type { FixItem, ResultItem, Snapshot, Tier } from "./types.js";
+import type { CaseItemState, FixItem, ResultItem, Snapshot, Tier } from "./types.js";
 
 /** Below this a month, a fix is folded into "+N smaller", as on the CLI's profile. */
 export const WORTH_LISTING_USD = 0.25;
@@ -69,7 +78,16 @@ export async function buildSnapshot(opts: { days?: number; now?: number } = {}):
   const summary = summarize(data, {});
   const { findings } = analyze(data);
   const changes = appliedChanges();
-  const results = measureResults(data, changes).results;
+  const results = measureSaved(data, changes).results;
+  const events = readCaseEvents();
+  const cases = buildCases({ findings, changes, results, events, now });
+  // A verdict is told here only when this window holds its whole reading, as
+  // in `live`, so a shorter window never disagrees with the CLI's full one.
+  const landed = syncCases(
+    cases.filter((c) => !c.change || resultsDays([c.change], now) <= days),
+    events,
+    { verdicts: true },
+  );
   const hits = limitHits(data.limitHits);
   const plan = choosePlan();
   const profile = buildProfile(
@@ -178,7 +196,13 @@ export async function buildSnapshot(opts: { days?: number; now?: number } = {}):
     smaller: listed.length - fixes.length,
     compaction: compactionNow(),
     guard: guardNow(now),
-    results: profile.applied.map(resultOf),
+    results: cases.filter((c) => c.change && c.state !== "undone").map((c) => caseItem(c, cases)),
+    cases: tallyCases(cases, CASE_MIN_USD),
+    landed: landed.map((c) => ({
+      name: caseName(c),
+      state: c.state as CaseItemState,
+      text: caseItem(c, cases).text,
+    })),
     week: week ? `Last 7 days: ${weekText(week)}.` : null,
     fable: fableStop(data.limitHits ?? [], now),
     rate: rate ? { usdPerPercent: rate.usdPerPercent, basis: rate.basis } : null,
@@ -304,6 +328,32 @@ function scopeOf(
   return {
     ...(sources.size === 1 ? { source: [...sources][0]! } : {}),
     ...(projects.size === 1 ? { project: [...projects][0]! } : {}),
+  };
+}
+
+/** "$4.10 saved since, measured", as `optimaizr cases` says it. */
+function measuredText(c: Case): string | null {
+  const v = c.result?.measuredSavingUsd;
+  if (v === null || v === undefined || Math.abs(v) < 0.01) return null;
+  const amount = `$${Math.abs(v).toFixed(2)}`;
+  return v > 0 ? `${amount} saved since, measured` : `${amount} more since, measured`;
+}
+
+/** A made change as the sidebar lists it: the reading, plus where its case stands. */
+function caseItem(c: Case, all: readonly Case[]): ResultItem {
+  const base: ResultItem = c.result
+    ? resultOf(c.result)
+    : {
+        name: caseName(c),
+        since: c.change!.at,
+        verdict: "none",
+        text: "no usage in its scope to read yet",
+      };
+  return {
+    ...base,
+    state: c.state as CaseItemState,
+    handle: caseHandle(c, all),
+    measured: measuredText(c),
   };
 }
 

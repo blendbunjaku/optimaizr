@@ -26,7 +26,7 @@ export interface ActionResult {
 const WINDOWS = process.platform === "win32";
 
 /** The CLI this extension was built with: what "Install and turn on" installs. */
-export const CLI_VERSION = "0.14.0";
+export const CLI_VERSION = "0.15.0";
 
 /** A Windows network path: a file there is someone else's to change. */
 const remote = (file: string) => /^[\\/]{2}/.test(file);
@@ -68,6 +68,15 @@ export function findCli(setting = "", env: NodeJS.ProcessEnv = process.env): str
     }
   }
   return null;
+}
+
+/**
+ * The CLI as a line to type in a terminal: by name when it came off PATH, the
+ * quoted path when the user's setting named one.
+ */
+export function cliLine(bin: string, setting: string, args: string, windows = WINDOWS): string {
+  if (!setting.trim()) return `optimaizr ${args}`;
+  return windows ? `& "${bin}" ${args}` : `'${bin.replace(/'/g, "'\\''")}' ${args}`;
 }
 
 export function runCli(

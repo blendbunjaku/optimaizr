@@ -154,12 +154,15 @@ optimaizr apply context-compaction   # Claude Code and Codex compact at 200K
 optimaizr undo context-compaction    # and back
 optimaizr results                    # did it work?
 optimaizr results --since 2026-11-01 --label rtk   # any change you made yourself
+optimaizr cases                      # what's waiting, measuring, proven
 ```
 
 `results` compares the days after a change with the days before it, on your
 own usage, per prompt and per finished piece of work, and marks every row that
 got worse, so you see what a saving cost. For a change made anywhere else,
 installing rtk or rewriting CLAUDE.md, give it the date with `--since`.
+`cases` keeps all of it in one list, each finding and change with where it
+stands and what to type next.
 
 Every finding says what happened, why it matters and what it saves, in dollars
 from your own logs. Savings are split into clear waste, likely, and "up to".
@@ -202,6 +205,7 @@ cheaper model, and `/optimaizr handoff` writes a note to start fresh from.
 | `optimaizr why`           | Spend by model, project and kind of work        |
 | `optimaizr apply <rule>`  | Applies a fix; `undo <rule>` takes it back      |
 | `optimaizr results`       | Did it work? `--since <date>` for any change    |
+| `optimaizr cases`         | Each fix and change: waiting, measuring, proven |
 | `optimaizr verify <rule>` | Replays your own requests on the cheaper option |
 | `optimaizr card`          | Your last 30 days as an image to post           |
 
@@ -224,6 +228,14 @@ JSON usage exports. Node 20.11 or later.
 
 ## Recent releases
 
+- **0.15** (Dec 6, 2026): cases. `optimaizr cases` keeps every finding and
+  change in one list, from waiting to measuring to proven, each with a plan:
+  how hard it is, what it costs you, what success looks like. The days before
+  a change are now saved as numbers. A week in, my Oct 7 compaction switch read
+  7% to 26% less per prompt; today it can't be judged at all, since Claude Code
+  removed the transcripts from before it. `results --since` dates stay as
+  cases, rework is charged to the piece it reopens (#17), and the mod can leave
+  Opus or your subagents alone (#24).
 - **0.14** (Nov 23, 2026): per piece of work. `results` now prices a finished
   piece of work, not only a prompt: a conversation that ended on a passing
   test, build or typecheck. Cheaper prompts can still make the work dearer:
