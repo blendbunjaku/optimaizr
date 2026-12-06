@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.15.0
+
+- **`optimaizr cases`.** Every finding and every change in one list, each with
+  where it stands: waiting, measuring, proven, no clear effect, costs more,
+  kept or undone. `cases <rule>` gives the plan for one: how hard it is, what
+  it costs you, and what success looks like in `results`.
+  `cases approve <rule>` makes the ones optimAIzr can make (the compaction
+  point, guard) and says what it writes first; `cases done <rule>` measures
+  one you made yourself from now. `dismiss --reason`, `reopen`, `keep` and `forget` keep the
+  list honest, and `cases review` walks through the ones that need a decision,
+  with skip as the default. No account and no model call: the same logs and
+  rules as `apply` and `results`.
+- **An estimate is never a saving.** A waiting case's figure is "projected
+  from this window, not a result". A change shows only what your usage since
+  it measured, and what guard held stays on its own line in `results`. The
+  three are never added up.
+- **The days before a change are kept.** Claude Code removes old transcripts
+  (after 30 days by default), and the half of a comparison from before the
+  change goes with them. My own compaction switch from Oct 7 can't be judged
+  any more: it reads "nothing to compare with". From now on the first run that
+  measures a change saves the days before it as numbers in
+  `~/.optimaizr/baselines.json` (counts and dollars, no prompts, paths or
+  project names), and `results` uses them once the logs are gone, saying so.
+- **A `--since` date is a case.** `results --since 2026-10-20 --label rtk`
+  keeps the date in `changes.jsonl`, so `cases` goes on measuring it, and
+  `cases forget rtk` drops it. The same date twice is saved once; a new label
+  renames it.
+- **Rework** (#17). A piece of work that ended on a pass, then a new one in the
+  same project that opens on a failing check within 24 hours: the first one
+  wasn't finished. The new piece's cost up to its first pass is charged back
+  to it, so cost per finished piece is what it took to really finish, and the
+  fix loop row becomes "spent on fix loops and rework", each call counted
+  once. `sessions` shows a rework line when there is any.
+- **Where the mod switches models** (#24). `"overrideScope"` (`"main"`,
+  `"subagents"` or `"both"`) and `"neverOverride"` (models, or
+  `"agent:<type>"`) in `~/.optimaizr/config.json` keep choices you made on
+  purpose: `["opus", "agent:Explore"]` leaves every Opus request and every
+  Explore subagent alone. `live` doesn't write a switch they rule out, and
+  `/optimaizr` shows the scope on its `Scope` line.
+- **Guard on and off are a change.** `guard on` writes its date to
+  `changes.jsonl`, so `results cold-resume` and `cases` measure guard like any
+  other change, and `guard off` ends it.
+- **A verdict is told once.** When a change gets its verdict, `cases`, `live`
+  or the VS Code extension says so, whichever sees it first, and not again.
+  `profile` adds a `Cases:` line.
+- **VS Code extension 0.1.4.** Your changes show where each one stands, a
+  notification comes with a verdict, and install and open installs
+  `optimaizr@0.15.0`.
+
 ## 0.14.0
 
 - **Per piece of work** (#17). `results` judged a change on cost per prompt,

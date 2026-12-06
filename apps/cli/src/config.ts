@@ -41,6 +41,10 @@ export interface Config {
    * what to add instead. Read by `settingsManaged`, from the home config only.
    */
   manageSettings?: boolean;
+  /** Where the mod may switch model or effort: "main", "subagents" or "both" (default). */
+  overrideScope?: "main" | "subagents" | "both";
+  /** Models (`"opus"`) and agent types (`"agent:Explore"`) the mod never switches. */
+  neverOverride?: string[];
   path: string | null;
 }
 

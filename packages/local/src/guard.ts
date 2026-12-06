@@ -28,6 +28,7 @@ import {
   writeUsd,
 } from "@optimaizr/core";
 import { HANDS_OFF, settingsManaged, writeFileAtomic } from "./files.js";
+import { recordChange } from "./changes.js";
 import { optimaizrDir } from "./ledger.js";
 import { claudeSettingsPath } from "./rewriters.js";
 import { cacheStateOf, readSettings, transcriptTail, writeSettings } from "./statusline.js";
@@ -57,10 +58,15 @@ const READ_LINES = 2000;
 /** How much of the transcript the handoff note reads: a long turn's worth. */
 const NOTE_BYTES = 2 * 1024 * 1024;
 
+/** The value of the cold-resume change guard on records. */
+export const GUARD_VALUE = "guard";
+
 export interface GuardPaths {
   claudeSettings?: string;
   /** Where guard keeps its marks, receipts and handoff notes. */
   dir?: string;
+  /** changes.jsonl, next to guard's folder unless set. */
+  journal?: string;
 }
 
 export interface GuardResult {
@@ -75,6 +81,7 @@ function paths(opts: GuardPaths) {
     settings: opts.claudeSettings ?? claudeSettingsPath(),
     dir,
     record: path.join(dir, "installed.json"),
+    journal: opts.journal ?? path.join(path.dirname(dir), "changes.jsonl"),
     marks: path.join(dir, "marks.json"),
     receipts: path.join(dir, "receipts.jsonl"),
     handoffs: path.join(dir, "handoffs"),
@@ -156,6 +163,8 @@ export function applyGuard(command: string | null, opts: GuardPaths = {}): Guard
 
   const next: Record<string, unknown> = { ...hooks };
   let changed = false;
+  // None of its hooks there yet: guard goes on now, a change `results` measures.
+  let fresh = true;
   for (const { event, matcher } of GUARD_HOOKS) {
     const groups = next[event] ?? [];
     if (!Array.isArray(groups)) {
@@ -169,6 +178,7 @@ export function applyGuard(command: string | null, opts: GuardPaths = {}): Guard
     const updated = (groups as Group[]).map((g) => {
       if (!g || !Array.isArray(g.hooks) || !g.hooks.some(isOurs)) return g;
       found = true;
+      fresh = false;
       // A newer optimAIzr may run from another path or match other tools.
       const hs = g.hooks.map((h) => (isOurs(h) && h.command !== command ? { ...h, command } : h));
       const own = g.hooks.every(isOurs);
@@ -204,6 +214,7 @@ export function applyGuard(command: string | null, opts: GuardPaths = {}): Guard
       2,
     ) + "\n",
   );
+  if (fresh) journalGuard(p.journal, "apply");
   return {
     ok: true,
     changed: true,
@@ -257,7 +268,26 @@ export function undoGuard(opts: GuardPaths = {}): GuardResult | null {
   fs.rmSync(p.record, { force: true });
   // With guard off nothing would read a note left behind.
   fs.rmSync(p.handoffs, { recursive: true, force: true });
+  journalGuard(p.journal, "undo");
   return { ok: true, changed: true, detail: `guard's hooks removed from ${p.settings}.` };
+}
+
+/** Guard on is a cold-resume change for `results`; off ends it. A failed write costs only that. */
+function journalGuard(file: string, kind: "apply" | "undo"): void {
+  try {
+    recordChange(
+      {
+        kind,
+        rule: "cold-resume",
+        source: "claude-code",
+        ...(kind === "apply" ? { value: GUARD_VALUE } : {}),
+        at: new Date().toISOString(),
+      },
+      file,
+    );
+  } catch {
+    // The hooks are in either way.
+  }
 }
 
 /* ------------------------------------------------------------------ *

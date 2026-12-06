@@ -22,6 +22,7 @@ export * from "./analyze/writes.js";
 export * from "./analyze/sessions.js";
 export * from "./analyze/conversations.js";
 export * from "./analyze/results.js";
+export * from "./analyze/cases.js";
 export * from "./analyze/budget.js";
 export * from "./analyze/plan.js";
 export * from "./analyze/codex-plan.js";
@@ -58,6 +59,7 @@ export * from "./verify/dialect.js";
 
 // Rendering.
 export * from "./report/terminal.js";
+export * from "./report/cases.js";
 export * from "./report/html.js";
 export * from "./report/card.js";
 export * from "./report/statusline.js";

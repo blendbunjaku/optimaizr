@@ -258,3 +258,70 @@ test("tally: the cost of a finished piece is a median, and only from enough of t
   assert.equal(judgedPieces(t), 7);
   assert.equal(t.costUsd, 131);
 });
+
+/* Rework (#17): a pass that didn't hold */
+
+const at = (project, e) => ({ ...e, project });
+
+test("rework: a later piece that starts on a failing check is charged back to the pass it reopened", () => {
+  const events = [
+    call("a", 0, [run("npm test", "test", "pass")], { cost: 2 }),
+    // An hour later, a new conversation in the same project starts on a fail.
+    call("b", 60, [run("npm test", "test", "fail")], { cost: 1 }),
+    call("b", 61, [change("a.ts")], { cost: 2 }),
+    call("b", 62, [run("npm test", "test", "pass")], { cost: 3 }),
+    // After its first pass it is new work again.
+    call("b", 63, [change("b.ts")], { cost: 4 }),
+  ];
+  const [first, later] = workPieces(events);
+  assert.equal(first.reworkUsd, 6);
+  assert.equal(later.chargedBackUsd, 6);
+  assert.equal(later.fixUsd, 5);
+  // The failing call is the only part not already in its fix loop.
+  assert.equal(later.chargedOutsideLoopsUsd, 1);
+
+  const t = tallyPieces(workPieces(events));
+  assert.equal(t.reopened, 1);
+  assert.equal(t.reworkUsd, 6);
+  assert.equal(t.fixOrReworkUsd, 6, "each call counted once");
+  assert.equal(t.passed, 2);
+});
+
+test("rework: a finished piece costs what it took to really finish", () => {
+  const events = [];
+  for (let i = 0; i < 5; i++) {
+    const s = `p${i}`;
+    events.push(call(s, i * 2000, [run("npm test", "test", "pass")], { cost: 2 }));
+  }
+  // The first one reopened for $6 the next hour; the reopening piece ends on its pass.
+  events.push(call("r", 60, [run("npm test", "test", "fail")], { cost: 1 }));
+  events.push(call("r", 61, [change("a.ts")], { cost: 2 }));
+  events.push(call("r", 62, [run("npm test", "test", "pass")], { cost: 3 }));
+  const pieces = workPieces(events);
+  const t = tallyPieces(pieces);
+  // $2 + $6 for the reopened one, $2 for the other four; the reopening piece is part of it.
+  assert.equal(t.finishedUsd, 2);
+  assert.deepEqual(
+    pieces
+      .filter((p) => p.outcome === "passed" && p.chargedBackUsd < p.costUsd)
+      .map((p) => p.costUsd - p.chargedBackUsd + p.reworkUsd)
+      .sort((x, y) => x - y),
+    [2, 2, 2, 2, 8],
+  );
+});
+
+test("rework: not after a fail, not on a pass, not in another project, not a day later", () => {
+  const reopened = (events) => tallyPieces(workPieces(events)).reopened;
+  const pass = (s, m) => call(s, m, [run("npm test", "test", "pass")]);
+  const fail = (s, m) => call(s, m, [run("npm test", "test", "fail")]);
+
+  assert.equal(reopened([fail("a", 0), fail("b", 60)]), 0, "the earlier one never passed");
+  assert.equal(
+    reopened([pass("a", 0), pass("b", 60), fail("b", 61)]),
+    0,
+    "the later one starts on a pass",
+  );
+  assert.equal(reopened([pass("a", 0), at("/other", fail("b", 60))]), 0, "another project");
+  assert.equal(reopened([pass("a", 0), fail("b", 25 * 60)]), 0, "more than a day later");
+  assert.equal(reopened([pass("a", 0), fail("b", 23 * 60)]), 1, "within the day it is");
+});

@@ -223,6 +223,73 @@ export function switchFor(
   return list.find((o) => !o.effort && covers(o, req) && baseModel(o.to) !== baseModel(req.model));
 }
 
+/**
+ * Where switches may apply, from `overrideScope` and `neverOverride` in
+ * ~/.optimaizr/config.json. `never` holds model names and `agent:<type>` entries.
+ */
+export type Policy = { scope: "main" | "subagents" | "both"; never: string[] };
+
+export const ANYWHERE: Policy = { scope: "both", never: [] };
+
+export function parsePolicy(text: string): Policy {
+  try {
+    const c = JSON.parse(text) as { overrideScope?: unknown; neverOverride?: unknown };
+    const scope =
+      c?.overrideScope === "main" || c?.overrideScope === "subagents" ? c.overrideScope : "both";
+    const never = Array.isArray(c?.neverOverride)
+      ? c.neverOverride
+          .filter((v): v is string => typeof v === "string" && v.trim() !== "")
+          .map((v) => v.trim().toLowerCase())
+      : [];
+    return { scope, never };
+  } catch {
+    return ANYWHERE;
+  }
+}
+
+/** Does the policy name agent types, so the mod has to look a subagent's type up? */
+export const namesAgents = (p: Policy) => p.never.some((n) => n.startsWith("agent:"));
+
+/**
+ * May a switch touch this request at all? A subagent whose type can't be read
+ * is left alone while the list names any agent type.
+ */
+export function allowed(
+  p: Policy,
+  req: { model: string; subagent: boolean; agentType?: string },
+): boolean {
+  if (p.scope === "main" && req.subagent) return false;
+  if (p.scope === "subagents" && !req.subagent) return false;
+  const id = req.model.toLowerCase();
+  const label = modelLabel(req.model).toLowerCase();
+  return !p.never.some((n) =>
+    n.startsWith("agent:")
+      ? req.subagent &&
+        (req.agentType === undefined || req.agentType.toLowerCase() === n.slice(6).trim())
+      : id.includes(n) || label.includes(n),
+  );
+}
+
+/** A switch the policy keeps from ever applying. */
+export function heldBack(p: Policy, o: Override): boolean {
+  if (o.subagent === true && p.scope === "main") return true;
+  if (o.subagent === false && p.scope === "subagents") return true;
+  const id = o.from.toLowerCase();
+  const label = modelLabel(o.from).toLowerCase();
+  return p.never.some((n) => !n.startsWith("agent:") && (id.includes(n) || label.includes(n)));
+}
+
+/** `main session and subagents`, or `subagents only · never opus, agent:explore`. */
+export function describePolicy(p: Policy): string {
+  const scope =
+    p.scope === "main"
+      ? "main session only"
+      : p.scope === "subagents"
+        ? "subagents only"
+        : "main session and subagents";
+  return p.never.length > 0 ? `${scope} · never ${p.never.join(", ")}` : scope;
+}
+
 /** Lowest first. A number, or a level not listed, is never lowered. */
 const EFFORTS: readonly string[] = ["low", "medium", "high", "xhigh", "max"];
 
@@ -588,6 +655,8 @@ export function summary(s: {
   now: number;
   switches: readonly Override[];
   paused?: boolean;
+  /** overrideScope and neverOverride, shown so the scope is visible in the session. */
+  policy?: Policy;
   /** Net saving of this session's switched requests, when any were priced. */
   saved?: number;
   held?: number;
@@ -635,12 +704,16 @@ export function summary(s: {
   }
   if (s.cache) rows.push([s.cache.label === "cache" ? "Cache" : "Context", s.cache.text]);
   for (const [i, o] of s.switches.entries()) {
-    const how = s.paused
-      ? "off in this session: /optimaizr on"
-      : `/optimaizr off here, optimaizr undo ${o.rule} everywhere`;
+    const how =
+      s.policy && heldBack(s.policy, o)
+        ? "never applied: your overrideScope or neverOverride rules it out"
+        : s.paused
+          ? "off in this session: /optimaizr on"
+          : `/optimaizr off here, optimaizr undo ${o.rule} everywhere`;
     rows.push([i === 0 ? "Switch" : "", `${describeSwitch(o)} · ${how}`]);
   }
   if (s.switches.length === 0) rows.push(["Switch", "none: accept one with Y in optimaizr live"]);
+  if (s.policy) rows.push(["Scope", describePolicy(s.policy)]);
   if (s.note) rows.push(["", s.note.replace(/^waiting\s+/, "waiting: ")]);
   return rows.map(([k, v]) => `${k.padEnd(11)}${v}`).join("\n");
 }

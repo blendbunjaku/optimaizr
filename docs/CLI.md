@@ -112,6 +112,7 @@ mid-session and `/optimaizr handoff`, and nothing above needs it.
 | `optimaizr apply`           | What optimAIzr changes for you, and what you change yourself         |
 | `optimaizr apply <rule>`    | Make the change, or get its steps; `--done` records one you made     |
 | `optimaizr results`         | Each change against the days before it; `--since` for any change     |
+| `optimaizr cases`           | Every finding and change: waiting, measuring, proven, and what next  |
 | `optimaizr undo <rule>`     | Take back a change optimAIzr made, or mark one you made as undone    |
 | `optimaizr import <file>`   | Load a CSV or JSON usage export you already have                     |
 | `optimaizr report`          | Write a shareable HTML dashboard                                     |
@@ -191,6 +192,20 @@ requests · ~0.4% of 5h`. The share is the turn's own, from its dollars at what
   For a harder task, `/optimaizr off` sends that session back to its own model
   and `/optimaizr on` resumes. `optimaizr undo <rule>` removes the switch from
   every running session within seconds.
+- **Where switches apply.** Two keys in `~/.optimaizr/config.json` keep
+  choices you made on purpose. `"overrideScope"` is `"main"`, `"subagents"`
+  or `"both"` (the default). `"neverOverride"` lists models and agent types
+  the mod never switches: `["opus", "agent:Explore"]` leaves every Opus
+  request and every Explore subagent on what you picked. A model entry
+  matches part of the id or the name, so `"opus"` covers every Opus. With an
+  `agent:` entry, a subagent whose type the mod can't read is left alone.
+  `live` doesn't write a switch these rule out, and `/optimaizr` shows the
+  scope on its `Scope` line.
+
+  ```json
+  { "overrideScope": "subagents", "neverOverride": ["agent:code-reviewer"] }
+  ```
+
 - **What a switch saved.** Each switched request is priced twice from the
   token counts the API returned: at the original model's rates and at the new
   one's. The turn's line leads with the difference, as in `~$0.10 less than
@@ -992,7 +1007,7 @@ dropped; only pass or fail is kept.
                                       before     after
     cost per finished piece           $10.40    $11.54   +11%
     pieces ending on a pass              89%       93%   +4 pts
-    spent in fix loops                   15%       16%   same
+    spent on fix loops and rework        15%       16%   same
 ```
 
 A finished piece is priced on the median, subagents included. A fix loop is a
@@ -1001,6 +1016,14 @@ call after the failure to the one that passed. The rows show once both sides
 have 5 pieces judged by a check, and when per prompt and per finished piece
 each move 10% or more, one down and one up, Worth knowing says so.
 `optimaizr sessions` shows the same counts for the whole period.
+
+Rework is a piece that ended on a pass coming back. When a later piece in the
+same project, from the same agent, opens on a failing check within 24 hours of
+it, the first one wasn't finished after all: the later piece's cost up to its
+first pass is charged back to it. A finished piece then costs what it took to
+really finish, and the last row counts fix loops and rework together, each
+call once. `sessions` adds a rework line when there is any. A fail that opens
+a piece after a fail, or more than a day later, isn't rework.
 
 ### A change you made yourself
 
@@ -1015,9 +1038,101 @@ optimaizr results --since 2026-10-20 --label rtk
 The days after it are put against the days before, with the same verdict, range
 and trade-offs, plus three rows a change like that tends to move: the first
 call of a conversation, what Claude writes per call and the tool output per
-prompt. A date starts at local midnight; `2026-10-20T14:00` sets a time.
-Nothing is stored, and a change applied with optimAIzr in the same days shows
-up under Worth knowing.
+prompt. A date starts at local midnight; `2026-10-20T14:00` sets a time. A
+change applied with optimAIzr in the same days shows up under Worth knowing.
+
+A date with usage around it is saved to `~/.optimaizr/changes.jsonl` as a
+case, so [`optimaizr cases`](#cases) goes on measuring it. The same date twice
+is saved once, a new `--label` renames it, and `optimaizr cases forget rtk`
+drops it.
+
+### The days before, kept
+
+Claude Code removes transcripts older than 30 days by default, and the half of
+a comparison from before the change goes with them. My compaction switch from
+Oct 7 is one: the transcripts from before it are gone, so it now reads
+"nothing to compare with".
+
+So the first run that measures a change (`results`, `cases`, `profile`,
+`live`, `metrics` or the VS Code extension) saves the days before it to
+`~/.optimaizr/baselines.json`: for each day, counts of calls, prompts and
+conversations and what they cost, and each row's before value. No prompts,
+code, file names or project names. A later run that loaded more days redoes
+it; one that loaded fewer never shortens it. Once the logs are gone the saved
+numbers are used, and the verdict says so: "The days before the change are the
+numbers saved on 2026-12-03: their logs are gone since."
+
+---
+
+## Cases
+
+`optimaizr cases` keeps every finding and every change in one list, each with
+where it stands:
+
+```
+  optimAIzr | cases
+  1 waiting · 1 measuring
+
+  Measuring
+    Compact earlier: Codex at 200K since Oct 7 · no usage in its scope to read yet
+
+  Nothing to compare with
+    Compact earlier: Claude Code at 200K since Oct 7
+      not enough from before it to compare
+
+  Waiting projected from this window, not a result
+    cold-resume             Cold cache returns        $2.48/mo  one command
+    +3 smaller, under $0.25/mo each
+    The plan for one: optimaizr cases <rule>. Make it: optimaizr cases approve <rule>
+
+  Estimates are projections. Measured numbers are your own usage since the change.
+```
+
+A finding waits until you decide. A change is measuring until `results` has
+enough after it, then it is proven, no clear effect, costs more, or not clear
+yet. One with nothing from before it reads "nothing to compare with". Kept and
+undone are your calls.
+
+`optimaizr cases <rule>` gives the plan for one: how hard it is, what it
+costs you, and what success looks like in `results`, then what to type:
+
+```
+  Cold cache returns
+  waiting · found Dec 3
+
+  Difficulty  one command
+  Trade-off   Guard holds a message to an expired cache once. You /clear
+              and go on from its note, or send it again.
+  Success     Fewer expired-cache returns a day. Cost per prompt down 10%
+              or more against every baseline.
+  Estimated   $2.49/mo, projected from this window's finding
+```
+
+| Command                                         | What it does                                                                                                      |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `optimaizr cases approve <rule>`                | Makes a change optimAIzr can make (compaction point, guard), saying what it writes first; for the rest, the steps |
+| `optimaizr cases done <rule>`                   | You made it yourself: measure it from now                                                                         |
+| `optimaizr cases dismiss <rule> --reason <why>` | `too-small`, `trade-off`, `done-already` or `not-now` (back in 14 days)                                           |
+| `optimaizr cases reopen <rule>`                 | List a dismissed one again                                                                                        |
+| `optimaizr cases keep <rule>`                   | You have seen the verdict and the change stays                                                                    |
+| `optimaizr cases forget <rule>`                 | Drop a change you recorded by hand, or a `--since` date                                                           |
+| `optimaizr cases review`                        | Each one that needs a decision in turn: keep, undo, or skip (the default)                                         |
+| `optimaizr cases --all`                         | Dismissed and undone ones too; `--json` for all of it                                                             |
+
+An estimate is never a saving. A waiting case's figure is projected from this
+window and says so. A change shows only what your own usage since it measured
+(it reads "saved since, measured"), and what guard held stays on its own line in
+`results`. The three are never added up.
+
+A verdict is told once. When a change gets one, `cases`, `live` or the VS Code
+extension says so, whichever sees it first, and `~/.optimaizr/cases.jsonl`
+notes it so the others don't repeat it. That file also keeps what you
+dismissed, reopened and kept: a kind, a rule or change id, a reason from the
+fixed list, a dollar figure and a time. Nothing about your prompts or
+projects. `optimaizr profile` adds a `Cases:` line with the tally.
+
+There is no model behind this and no account: it reads the same logs and runs
+the same rules as `apply` and `results`, on your machine.
 
 ---
 

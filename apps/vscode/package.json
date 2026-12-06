@@ -2,7 +2,7 @@
   "name": "optimaizr-vscode",
   "displayName": "optimAIzr: Claude Code, Codex & opencode savings",
   "description": "Spend fewer tokens on the same work. What Claude Code, Codex and opencode cost you and what you could save, plus Claude Code's cache countdown, context size and 5-hour window at a glance, a heads-up before a cache expires, and one-click fixes. Everything stays on your machine.",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "publisher": "optimAIzr",
   "license": "MIT",
@@ -180,6 +180,11 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "Say when guard holds a message, a read or a retry."
+        },
+        "optimaizr.alerts.verdict": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Say once when a change you made gets a verdict from your own usage: proven, no clear effect or costs more. The CLI's `optimaizr cases` says the same one if it sees it first."
         },
         "optimaizr.alerts.claudeDone": {
           "type": "boolean",

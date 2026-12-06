@@ -145,6 +145,37 @@ export interface ResultsInput {
   compactions?: readonly CompactionRecord[];
 }
 
+/**
+ * The days before a change, as numbers, saved while their logs are still there.
+ * Claude Code deletes transcripts after 30 days, and a reading shouldn't go
+ * with them. No prompts, paths or project names.
+ */
+export interface FrozenBaseline {
+  /** The change it belongs to. */
+  id: string;
+  savedAt: string;
+  period: Period;
+  measure: "prompt" | "call";
+  /** The days with calls, as YYYY-MM-DD, to tell whether the logs behind it are gone. */
+  days: string[];
+  firstLog: string | null;
+  /** Each row's before value, by key. */
+  rows: Record<string, number | null>;
+  /** Cost per prompt (or call) over the whole period and over its last 3, 5 and 7 days. */
+  perUnit: { days: number; usd: number }[];
+  pieces: PieceTally | null;
+}
+
+export type Baselines = Readonly<Record<string, FrozenBaseline>>;
+
+/** The opts both measureResults and measureChange take. */
+export interface MeasureOptions {
+  now?: number;
+  others?: readonly AppliedChange[];
+  /** Saved befores, by change id, used once the logs behind one are gone. */
+  baselines?: Baselines;
+}
+
 /** How many days of history `measureResults` needs for these changes. */
 export function resultsDays(changes: readonly AppliedChange[], now = Date.now()): number {
   const first = Math.min(...changes.map((c) => Date.parse(c.at)), now);
@@ -155,14 +186,18 @@ export function resultsDays(changes: readonly AppliedChange[], now = Date.now())
 export function measureResults(
   input: ResultsInput,
   changes: readonly AppliedChange[],
-  opts: { now?: number; others?: readonly AppliedChange[] } = {},
+  opts: MeasureOptions = {},
 ): ResultsReport {
   const now = opts.now ?? Date.now();
   const ids = new Set(changes.map((c) => c.id));
   const others = [...changes, ...(opts.others ?? []).filter((o) => !ids.has(o.id))];
   const results: ChangeResult[] = [];
   for (const change of [...changes].sort((a, b) => b.at.localeCompare(a.at))) {
-    const r = measureChange(input, change, { now, others });
+    const r = measureChange(input, change, {
+      now,
+      others,
+      ...(opts.baselines ? { baselines: opts.baselines } : {}),
+    });
     if (r) results.push(r);
   }
   return { schema: RESULTS_SCHEMA, generatedAt: new Date(now).toISOString(), results };
@@ -182,8 +217,10 @@ const within = (lo: number, hi: number) => (x: { ts: string }) => {
 
 /** Same lever, same agent and place: a later one replaces it. */
 export function sameLever(a: AppliedChange, b: AppliedChange): boolean {
+  // Each --since date is a comparison of its own, never a replacement.
   return (
     a.rule === b.rule &&
+    a.rule !== SINCE_RULE &&
     a.source === b.source &&
     a.project === b.project &&
     a.subagent === b.subagent &&
@@ -221,51 +258,58 @@ export function coveredRules(
 export function measureChange(
   input: ResultsInput,
   change: AppliedChange,
-  opts: { now?: number; others?: readonly AppliedChange[] } = {},
+  opts: MeasureOptions = {},
 ): ChangeResult | null {
   const now = opts.now ?? Date.now();
   const others = (opts.others ?? []).filter((o) => o.id !== change.id);
   const at = Date.parse(change.at);
   const end = Math.min(now, change.until ? Date.parse(change.until) : now);
   const afterDays = Math.max(0, (end - at) / DAY);
-
-  // Against the setting it replaced, not a mix of both.
-  const replaced = others
-    .filter((o) => sameLever(o, change) && Date.parse(o.at) < at)
-    .map((o) => Date.parse(o.at));
   const baseDays = Math.min(BASELINE_MAX_DAYS, Math.max(BASELINE_MIN_DAYS, afterDays));
-  const lo = Math.max(at - baseDays * DAY, ...replaced);
+  const lo = Math.max(at - baseDays * DAY, ...replacedAt(change, others));
 
   const scoped = input.events.filter(inScope(change));
   const before = scoped.filter(within(lo, at));
   const after = scoped.filter(within(at, end));
-  if (before.length === 0 && after.length === 0) return null;
+  const kept = frozenFor(opts.baselines?.[change.id], before, lo);
+  if (before.length === 0 && after.length === 0 && !kept) return null;
   const comps = (input.compactions ?? []).filter(inScope(change));
   const compsBefore = comps.filter(within(lo, at));
   const compsAfter = comps.filter(within(at, end));
 
-  const b = periodOf(before, lo, at);
+  const b = kept?.period ?? periodOf(before, lo, at);
   const a = periodOf(after, at, end);
   // Agent transcripts have prompts; apps and imports only have calls.
   const measure: "prompt" | "call" = b.prompts + a.prompts > 0 ? "prompt" : "call";
   const countOf = (p: Period) => (measure === "prompt" ? p.prompts : p.calls);
   const need = measure === "prompt" ? READY_PROMPTS : READY_CALLS;
 
-  const pb = tallyPieces(workPieces(before));
+  const pb = kept ? (kept.pieces ?? tallyPieces([])) : tallyPieces(workPieces(before));
   const pa = tallyPieces(workPieces(after));
   const pieces = pb.pieces + pa.pieces > 0 ? { before: pb, after: pa } : null;
 
-  const rows = markTradeOffs([
+  const live = [
     ...generalRows(before, after, b, a, measure),
     ...(measure === "prompt" ? pieceRows(pb, pa) : []),
     ...leverRows(change, scoped, before, after, b, a, compsBefore, compsAfter),
-  ]);
+  ];
+  const rows = markTradeOffs(
+    kept
+      ? live.map((r) =>
+          row(r.key, r.label, r.unit, kept.rows[r.key] ?? null, r.after, r.better, r.tradeOff),
+        )
+      : live,
+  );
   const headline = rows[0] ?? null;
 
   const ready = a.activeDays >= READY_ACTIVE_DAYS && countOf(a) >= need;
   const baseline = b.activeDays >= READY_ACTIVE_DAYS && countOf(b) >= need / 2;
   const withCost = rows.some((r) => r.worse);
-  const vs = ready ? againstBaselines(scoped, after, b, lo, at) : [];
+  const vs = !ready
+    ? []
+    : kept
+      ? frozenAgainst(kept, after)
+      : againstBaselines(scoped, after, b, lo, at);
   // Every baseline has to agree: 4% against the 5 days before and 22% against
   // the 16 is not yet a saving.
   const agree = (sign: number) => vs.every((v) => sign * v.vs >= EFFECT);
@@ -307,8 +351,112 @@ export function measureChange(
     caveats:
       verdict === "too-early"
         ? []
-        : [...perPieceCaveat(rows), ...caveats(change, scoped, vs, b, a, at, lo, end, others)],
+        : [
+            ...perPieceCaveat(rows),
+            ...caveats(change, scoped, vs, b, a, at, lo, end, others, kept),
+          ],
     next: nextSteps(change, verdict, rows),
+  };
+}
+
+/** When the same lever was set before, so the baseline starts there, not on a mix of both. */
+function replacedAt(change: AppliedChange, others: readonly AppliedChange[]): number[] {
+  const at = Date.parse(change.at);
+  return others
+    .filter((o) => o.id !== change.id && sameLever(o, change) && Date.parse(o.at) < at)
+    .map((o) => Date.parse(o.at));
+}
+
+/**
+ * The saved before, once a day it counted has no calls left in the logs. A
+ * baseline the logs still hold is read live, the same as before 0.15.
+ */
+function frozenFor(
+  kept: FrozenBaseline | undefined,
+  before: readonly UsageEvent[],
+  lo: number,
+): FrozenBaseline | undefined {
+  if (!kept) return undefined;
+  const live = new Set(before.map((e) => e.ts.slice(0, 10)));
+  // The first day can be cut by the window, so it doesn't count either way.
+  const first = new Date(lo).toISOString().slice(0, 10);
+  return kept.days.some((d) => d > first && !live.has(d)) ? kept : undefined;
+}
+
+/** The after side against a saved before, the full period first. */
+function frozenAgainst(
+  kept: FrozenBaseline,
+  after: readonly UsageEvent[],
+): { days: number; vs: number }[] {
+  const now = costPerUnit(after);
+  if (!now) return [];
+  return kept.perUnit
+    .filter((p, i) => p.usd > 0 && (i === 0 || p.days < kept.period.days - 1))
+    .map((p) => ({ days: p.days, vs: now / p.usd - 1 }));
+}
+
+/** The window a saved baseline covers: up to 30 days, or since the same lever was last set. */
+function freezeWindow(change: AppliedChange, others: readonly AppliedChange[]): [number, number] {
+  const at = Date.parse(change.at);
+  return [Math.max(at - BASELINE_MAX_DAYS * DAY, ...replacedAt(change, others)), at];
+}
+
+/** The days with calls a baseline saved now would cover, to tell whether a saved one is short. */
+export function baselineDays(
+  input: ResultsInput,
+  change: AppliedChange,
+  others: readonly AppliedChange[] = [],
+): number {
+  const [lo, at] = freezeWindow(change, others);
+  const days = new Set<string>();
+  const scope = inScope(change);
+  const inside = within(lo, at);
+  for (const e of input.events) if (scope(e) && inside(e)) days.add(e.ts.slice(0, 10));
+  return days.size;
+}
+
+/** Save the before side of a change while its logs are there. Null without calls. */
+export function freezeBaseline(
+  input: ResultsInput,
+  change: AppliedChange,
+  opts: { now?: number; others?: readonly AppliedChange[] } = {},
+): FrozenBaseline | null {
+  const [lo, at] = freezeWindow(change, opts.others ?? []);
+  const scoped = input.events.filter(inScope(change));
+  const before = scoped.filter(within(lo, at));
+  if (before.length === 0) return null;
+  const comps = (input.compactions ?? []).filter(inScope(change)).filter(within(lo, at));
+  const b = periodOf(before, lo, at);
+  const measure: "prompt" | "call" = b.prompts > 0 ? "prompt" : "call";
+  const pb = tallyPieces(workPieces(before));
+  // The same rows a reading shows, worked out on the before side alone.
+  const rows: Record<string, number | null> = {};
+  for (const r of [
+    ...generalRows(before, before, b, b, measure),
+    ...(measure === "prompt" ? pieceRows(pb, pb) : []),
+    ...leverRows(change, scoped, before, before, b, b, comps, comps),
+  ]) {
+    rows[r.key] = r.before;
+  }
+  const perUnit: { days: number; usd: number }[] = [];
+  const full = costPerUnit(before);
+  if (full) perUnit.push({ days: b.days, usd: full });
+  for (const days of SHORT_BASELINES) {
+    const short = costPerUnit(before.filter(within(Math.max(lo, at - days * DAY), at)));
+    if (short) perUnit.push({ days, usd: short });
+  }
+  let first: number | null = null;
+  for (const e of before) first = Math.min(first ?? Infinity, Date.parse(e.ts));
+  return {
+    id: change.id,
+    savedAt: new Date(opts.now ?? Date.now()).toISOString(),
+    period: b,
+    measure,
+    days: [...new Set(before.map((e) => e.ts.slice(0, 10)))].sort(),
+    firstLog: first === null ? null : new Date(first).toISOString(),
+    rows,
+    perUnit,
+    pieces: pb.pieces > 0 ? pb : null,
   };
 }
 
@@ -431,7 +579,7 @@ function markTradeOffs(rows: ResultRow[]): ResultRow[] {
 function pieceRows(b: PieceTally, a: PieceTally): ResultRow[] {
   if (judgedPieces(b) < MIN_PIECES || judgedPieces(a) < MIN_PIECES) return [];
   const passed = (t: PieceTally) => ratio(t.passed, judgedPieces(t));
-  const inLoops = (t: PieceTally) => ratio(t.fixUsd, t.costUsd);
+  const inLoops = (t: PieceTally) => ratio(t.fixOrReworkUsd, t.costUsd);
   return [
     row(
       "costPerFinishedPiece",
@@ -443,7 +591,15 @@ function pieceRows(b: PieceTally, a: PieceTally): ResultRow[] {
       true,
     ),
     row("piecesPassed", "pieces ending on a pass", "share", passed(b), passed(a), "higher", true),
-    row("fixLoopShare", "spent in fix loops", "share", inLoops(b), inLoops(a), "lower", true),
+    row(
+      "fixLoopShare",
+      "spent on fix loops and rework",
+      "share",
+      inLoops(b),
+      inLoops(a),
+      "lower",
+      true,
+    ),
   ];
 }
 
@@ -872,10 +1028,16 @@ function caveats(
   lo: number,
   end: number,
   others: readonly AppliedChange[],
+  kept?: FrozenBaseline,
 ): string[] {
   const out: string[] = [];
   const before = scoped.filter(within(lo, at));
   const after = scoped.filter(within(at, end));
+  if (kept) {
+    out.push(
+      `The days before the change are the numbers saved on ${kept.savedAt.slice(0, 10)}: their logs are gone since.`,
+    );
+  }
   // A shorter baseline should agree. The one that disagrees most is reported,
   // since a caveat that errs is better than a saving that doesn't hold.
   const [full, ...shorter] = vs;
@@ -889,7 +1051,8 @@ function caveats(
     );
   }
 
-  if (!change.project) {
+  // With the before logs gone, the mix of projects and models before can't be read.
+  if (!change.project && !kept) {
     const shift = mixShift(before, after, (e) => e.project);
     if (shift && shift.moved >= 0.15) {
       out.push(
@@ -897,7 +1060,7 @@ function caveats(
       );
     }
   }
-  if (!change.to) {
+  if (!change.to && !kept) {
     const shift = mixShift(before, after, (e) => e.model);
     if (shift && shift.moved >= 0.2) {
       out.push(
@@ -924,8 +1087,8 @@ function caveats(
 
   // Logs that start well after the baseline was meant to. A loop, not
   // Math.min(...): a long baseline can pass 100k calls and overflow the stack.
-  let first: number | null = null;
-  for (const e of before) first = Math.min(first ?? Infinity, Date.parse(e.ts));
+  let first: number | null = kept?.firstLog ? Date.parse(kept.firstLog) : null;
+  if (!kept) for (const e of before) first = Math.min(first ?? Infinity, Date.parse(e.ts));
   const wanted = Math.min(BASELINE_MIN_DAYS, b.days);
   if (first !== null && (at - first) / DAY < wanted - 2) {
     const kept =
@@ -949,11 +1112,18 @@ function signed(x: number): string {
  * What to do next
  * ------------------------------------------------------------------ */
 
+/** The command that puts a change back. Guard is turned off as a whole. */
+export function undoCommand(change: Pick<AppliedChange, "rule" | "value">): string {
+  return change.rule === "cold-resume" && change.value === "guard"
+    ? "optimaizr guard off"
+    : `optimaizr undo ${change.rule}`;
+}
+
 function nextSteps(change: AppliedChange, verdict: ResultVerdict, rows: ResultRow[]): NextStep[] {
   const out: NextStep[] = [];
   // Nothing optimAIzr made, so nothing it can undo.
   if (change.rule === SINCE_RULE) return out;
-  const undo = { command: `optimaizr undo ${change.rule}`, why: "put it back" };
+  const undo = { command: undoCommand(change), why: "put it back" };
   if (verdict === "worse") out.push({ ...undo, why: "it costs more than before" });
 
   if (change.rule === "context-compaction" && !change.until) {

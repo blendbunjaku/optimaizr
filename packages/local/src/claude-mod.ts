@@ -10,6 +10,7 @@ import type {
   RequestRewriter,
   TrafficSlice,
 } from "@optimaizr/core";
+import { type OverridePolicy, overridePolicy } from "./files.js";
 import { optimaizrDir } from "./ledger.js";
 import {
   type ModelOverride,
@@ -166,6 +167,17 @@ export interface ClaudeModRewriterOptions {
   now?: () => Date;
   /** Mark what it writes as applied by `live --auto`. */
   auto?: boolean;
+  /** Override overrideScope and neverOverride from config.json, for tests. */
+  policy?: OverridePolicy;
+}
+
+/** Would the policy keep the mod from ever applying a switch on this slice? */
+function ruledOut(p: OverridePolicy, s: { model: string; subagent?: boolean }): boolean {
+  if (p.scope === "main" && s.subagent === true) return true;
+  if (p.scope === "subagents" && s.subagent === false) return true;
+  const id = s.model.toLowerCase();
+  const label = (priceFor(s.model)?.label ?? s.model).toLowerCase();
+  return p.never.some((n) => !n.startsWith("agent:") && (id.includes(n) || label.includes(n)));
 }
 
 /**
@@ -193,6 +205,8 @@ export function claudeModRewriter(opts: ClaudeModRewriterOptions = {}): RequestR
       const at = now().toISOString();
       const added: ModelOverride[] = [];
       const narrow: TrafficSlice[] = [];
+      const policy = opts.policy ?? overridePolicy();
+      let pinned = 0;
 
       // An effort switch keeps the model and asks it to think less.
       const effort = change.kind === "lower-effort" ? (finding.candidate?.to ?? "low") : undefined;
@@ -201,6 +215,10 @@ export function claudeModRewriter(opts: ClaudeModRewriterOptions = {}): RequestR
         const to = effort ? s.model : (finding.candidate?.targetFor?.(s.model) ?? change.toModelId);
         if (!to || priceFor(to)?.provider !== "anthropic") continue;
         if (!effort && to === s.model) continue;
+        if (ruledOut(policy, s)) {
+          pinned += 1;
+          continue;
+        }
         if ((s.share ?? 1) < minShare) {
           narrow.push(s);
           continue;
@@ -209,7 +227,11 @@ export function claudeModRewriter(opts: ClaudeModRewriterOptions = {}): RequestR
           rule: finding.rule,
           source: "claude-code",
           project: projectRoot(s.project),
-          ...(s.subagent !== undefined ? { subagent: s.subagent } : {}),
+          ...(s.subagent !== undefined
+            ? { subagent: s.subagent }
+            : policy.scope !== "both"
+              ? { subagent: policy.scope === "subagents" }
+              : {}),
           from: s.model,
           to,
           ...(effort ? { effort } : {}),
@@ -224,12 +246,14 @@ export function claudeModRewriter(opts: ClaudeModRewriterOptions = {}): RequestR
           ok: false,
           declined: true,
           detail:
-            narrow.length > 0
-              ? `the flagged calls are only ${Math.round(top * 100)}% of their project's spend ` +
-                `on that model, so a switch would move work the rule never called mechanical`
-              : effort
-                ? "no Claude Code call in this finding runs on an Anthropic model"
-                : "no Claude Code call in this finding has an Anthropic model to move to",
+            pinned > 0 && narrow.length === 0
+              ? "overrideScope or neverOverride in ~/.optimaizr/config.json rules this switch out"
+              : narrow.length > 0
+                ? `the flagged calls are only ${Math.round(top * 100)}% of their project's spend ` +
+                  `on that model, so a switch would move work the rule never called mechanical`
+                : effort
+                  ? "no Claude Code call in this finding runs on an Anthropic model"
+                  : "no Claude Code call in this finding has an Anthropic model to move to",
         };
       }
 

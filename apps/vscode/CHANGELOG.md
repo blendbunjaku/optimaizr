@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.4
+
+- Your changes show where each one stands, as `optimaizr cases` has it: measuring, proven, no clear effect, costs more, kept, or nothing to compare with. A reading that has one says what it measured since, never a projection
+- A notification when a change gets its verdict, once, here or in the CLI, whichever sees it first. `optimaizr.alerts.verdict` turns it off
+- Decide in a terminal opens `optimaizr cases review`, where keep and undo are typed and skip is the default
+- Install and open installs `optimaizr@0.15.0`
+
 ## 0.1.3
 
 - Install and turn on installs `optimaizr@0.14.0`, which measures a change per finished piece of work and takes `results --since <date>` for changes you made yourself

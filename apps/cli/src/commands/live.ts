@@ -2,13 +2,16 @@ import fs from "node:fs";
 
 import {
   accept,
+  appliedState,
   BIG_CONVERSATION,
   blue,
   bold,
   type BiggestNow,
   type BudgetStatus,
   budgetStatus,
+  buildCases,
   callActivity,
+  caseName,
   type CallEvent,
   codexPlanView,
   COMPACT_AT,
@@ -18,6 +21,7 @@ import {
   createContextWatch,
   createCodexLimitTracker,
   createSessionTracker,
+  type Dataset,
   dim,
   endsTurn,
   green,
@@ -51,6 +55,7 @@ import {
   renderTurnDone,
   rereadFloor,
   resetTime,
+  resultsDays,
   savedText,
   turnCalls,
   usd,
@@ -64,6 +69,7 @@ import {
 } from "@optimaizr/core";
 import {
   activeModSessions,
+  appliedChanges,
   applyCompaction,
   applyGuard,
   autoEligible,
@@ -77,6 +83,7 @@ import {
   createLiveSession,
   describeClaudeOverride,
   latestClaudeWindows,
+  measureSaved,
   type ModelOverride,
   guardApplied,
   notify,
@@ -84,6 +91,7 @@ import {
   overrideEntry,
   overridesPath,
   ownCommand,
+  readCaseEvents,
   readOverrides,
   readReceipts,
   recordChange,
@@ -91,6 +99,7 @@ import {
   removeOverrides,
   sdkOverrideRewriter,
   statuslineApplied,
+  syncCases,
   tailReceipts,
   tailCodex,
   tailLedger,
@@ -308,7 +317,7 @@ export async function cmdLive(args: Args): Promise<void> {
   const dayOpts = summaryOptions(args);
   const seedData =
     limitUsd !== null || plan !== null || watchesAgents
-      ? await load({ ...args, flags: { ...args.flags, days: "46" } })
+      ? await load({ ...args, flags: { ...args.flags, days: String(SEED_DAYS) } })
       : null;
   const seed = seedData?.events ?? [];
   const counted = new Set(seed.map((e) => e.id));
@@ -838,6 +847,7 @@ export async function cmdLive(args: Args): Promise<void> {
           ? `  ${dim("Guard is on")}${kept ? `${dim(":")} ${green(kept)} ${dim("in the last 7 days.")}` : dim(".")} ${dim("What it holds in Claude Code shows here.")}`
           : `  ${dim(`Guard is off${kept ? ` (${kept} while it was on)` : ""}: optimaizr guard on holds a message to an expired cache before it is paid.`)}`,
       );
+      for (const line of verdictLines(seedData)) console.log(line);
     }
     if (notifyOn) {
       console.log(
@@ -990,6 +1000,31 @@ function recordByHandUndo(rule: string): boolean {
   );
   console.log(`  ${dim("Put the change itself back the way you made it.")}`);
   return true;
+}
+
+/** Days of history live reads at the start, for the budget, plan and verdicts. */
+const SEED_DAYS = 46;
+
+/**
+ * A verdict that settled since you last saw one, said once at the start.
+ * Only changes the seeded days can judge; older ones wait for `cases`.
+ */
+function verdictLines(data: Dataset | null): string[] {
+  if (!data) return [];
+  try {
+    const all = appliedChanges();
+    const changes = all.filter((c) => !c.until && resultsDays([c]) <= SEED_DAYS);
+    if (changes.length === 0) return [];
+    const results = measureSaved(data, changes, { others: all }).results;
+    const events = readCaseEvents();
+    const cases = buildCases({ findings: [], changes, results, events });
+    return syncCases(cases, events, { verdicts: true }).map(
+      (c) =>
+        `  ${green("◆")} ${bold("Verdict")} ${caseName(c)} ${dim("·")} ${appliedState(c.result!)}  ${blue("optimaizr cases review")}`,
+    );
+  } catch {
+    return [];
+  }
 }
 
 /**

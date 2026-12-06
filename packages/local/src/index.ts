@@ -16,6 +16,8 @@ export * from "./claude-mod.js";
 export * from "./claude-account.js";
 export * from "./compaction.js";
 export * from "./changes.js";
+export * from "./baselines.js";
+export * from "./cases.js";
 export * from "./statusline.js";
 export * from "./guard.js";
 export * from "./files.js";

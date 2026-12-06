@@ -9,7 +9,14 @@ import {
   percent,
   tokens,
 } from "../src/format.js";
-import type { FixItem, LiveConvo, LiveState, Snapshot, ViewState } from "../src/types.js";
+import type {
+  CaseItemState,
+  FixItem,
+  LiveConvo,
+  LiveState,
+  Snapshot,
+  ViewState,
+} from "../src/types.js";
 import { icons } from "./icons.js";
 
 /**
@@ -420,16 +427,47 @@ function win(s: Snapshot): string {
 
 /* Results: what the changes you made are doing */
 
+/** Where a change's case stands, in the CLI's words. */
+const CASE_WORD: Record<CaseItemState, string> = {
+  measuring: "Measuring",
+  "no-baseline": "Nothing to compare with",
+  proven: "Proven",
+  "no-change": "No clear effect",
+  unclear: "Not clear yet",
+  worse: "Costs more",
+  kept: "Kept",
+};
+
+/** "2 waiting · 1 measuring · 1 proven", as the profile's "Cases:" line has it. */
+export function caseTally(t: NonNullable<Snapshot["cases"]>): string | null {
+  const parts = [
+    t.waiting ? `${t.waiting} waiting` : "",
+    t.measuring ? `${t.measuring} measuring` : "",
+    t.proven ? `${t.proven} proven` : "",
+    t.toReview ? `${t.toReview} to look at` : "",
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : null;
+}
+
 function results(s: Snapshot): string {
   const rows = s.results
-    .map(
-      (r) =>
-        `<li><div><b>${esc(r.name.replace(/ -> /g, " → "))}</b><span class="muted small"> since ${esc(day(r.since))}</span></div><span class="verdict ${r.verdict}">${esc(r.text.charAt(0).toUpperCase() + r.text.slice(1))}</span></li>`,
-    )
+    .map((r) => {
+      const chip = r.state ? `<span class="chip case ${r.state}">${CASE_WORD[r.state]}</span>` : "";
+      const measured = r.measured ? `<span class="muted small">${esc(r.measured)}</span>` : "";
+      return `<li><div><b>${esc(r.name.replace(/ -> /g, " → "))}</b><span class="muted small"> since ${esc(day(r.since))}</span>${chip}</div><span class="verdict ${r.verdict}">${esc(r.text.charAt(0).toUpperCase() + r.text.slice(1))}</span>${measured}</li>`;
+    })
     .join("");
+  const tally = s.cases ? caseTally(s.cases) : null;
+  const look = (s.cases?.toReview ?? 0) > 0;
+  // The decisions themselves are made in a terminal, where undo can ask first.
+  const open = s.cases
+    ? `<p class="cap"><button class="link" data-action="cases" data-on="${look}">${look ? "Decide in a terminal: optimaizr cases review" : "Each one in a terminal: optimaizr cases"}</button></p>`
+    : "";
   return `<section class="card" aria-label="Your changes">
     <h3 class="card-h">${icons.check}Your changes</h3>
+    ${tally ? `<p class="cap">${esc(tally)}</p>` : ""}
     ${rows ? `<ul class="results">${rows}</ul>` : ""}
+    ${open}
     ${s.week ? `<p class="cap week">${esc(s.week)}</p>` : ""}
   </section>`;
 }

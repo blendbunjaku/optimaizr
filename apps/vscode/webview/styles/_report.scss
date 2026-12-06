@@ -41,6 +41,27 @@
   }
 }
 
+.chip.case {
+  margin-left: 6px;
+
+  &.proven,
+  &.kept {
+    color: var(--save);
+    background: tint(var(--save), 14%);
+  }
+
+  &.worse {
+    color: var(--waste);
+    background: tint(var(--waste), 14%);
+  }
+
+  &.no-change,
+  &.unclear {
+    color: var(--warn);
+    background: tint(var(--warn), 14%);
+  }
+}
+
 .verdict {
   font-size: 0.9em;
   color: var(--muted);
