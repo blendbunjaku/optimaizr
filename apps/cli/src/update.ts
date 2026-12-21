@@ -62,6 +62,12 @@ const WHATS_NEW: Record<string, string[]> = {
     "results --since dates are kept as cases. cases forget <label> drops one.",
     "Rework counts: a passed piece reopened on a failing check within a day is charged back to it.",
   ],
+  "0.15.1": [
+    "Opus 5.6, Sonnet 5.6, GPT-6.3 Astra and the GPT-6.2 models priced.",
+    "Sonnet 5.5 cache reads are $0.10/M, not $0.20/M: Sonnet costs and switch estimates were off.",
+    "A newer GPT version is priced as the one before it, and says so.",
+    "GPT-6.3 Astra's easy calls step down to GPT-6.2 Sol, not gpt-5-mini.",
+  ],
 };
 
 export function updatePath(): string {

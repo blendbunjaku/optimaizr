@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.5
+
+- Opus 5.6 and Sonnet 5.6 are named and priced as themselves, and GPT-6.3 Astra, GPT-6.2 Astra and GPT-6.2 Sol from Codex are priced, where they counted as $0
+- Sonnet 5.5's cache reads cost $0.10/M, not $0.20/M, so Sonnet costs and what a switch to Sonnet saves now read right
+- A cheaper model for GPT-6.3 Astra is GPT-6.2 Sol, not gpt-5-mini
+- Install and open installs `optimaizr@0.15.1`
+
 ## 0.1.4
 
 - Your changes show where each one stands, as `optimaizr cases` has it: measuring, proven, no clear effect, costs more, kept, or nothing to compare with. A reading that has one says what it measured since, never a projection

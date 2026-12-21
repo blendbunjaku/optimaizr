@@ -99,7 +99,8 @@ test("Sonnet 5.5 is its own model, not a dated Sonnet 5", () => {
   const sonnet = priceFor("claude-sonnet-5-5");
   assert.equal(sonnet.label, "Sonnet 5.5");
   const r = ratesFor(sonnet, { at: "2026-09-29T12:00:00Z" });
-  assert.deepEqual([r.inputPerM, r.outputPerM, r.cachedInputPerM], [2, 10, 0.2]);
+  // Cache reads are a twentieth of input, like Opus 5.5's (0.2 until 0.15.1).
+  assert.deepEqual([r.inputPerM, r.outputPerM, r.cachedInputPerM], [2, 10, 0.1]);
   // Prefix matching must still prefer the longer id.
   assert.equal(priceFor("claude-sonnet-5-5-20260925").label, "Sonnet 5.5");
   assert.equal(priceFor("claude-sonnet-5-20260205").label, "Sonnet 5");

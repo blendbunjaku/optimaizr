@@ -26,7 +26,7 @@ export interface ActionResult {
 const WINDOWS = process.platform === "win32";
 
 /** The CLI this extension was built with: what "Install and turn on" installs. */
-export const CLI_VERSION = "0.15.0";
+export const CLI_VERSION = "0.15.1";
 
 /** A Windows network path: a file there is someone else's to change. */
 const remote = (file: string) => /^[\\/]{2}/.test(file);

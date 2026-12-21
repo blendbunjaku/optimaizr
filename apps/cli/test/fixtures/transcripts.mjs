@@ -122,8 +122,8 @@ export const edit = (file, change = "a") => ({
 export const bash = (command, extra = {}) => ({ name: "Bash", input: { command }, ...extra });
 
 /**
- * A quick lookup: read one file, answer in a paragraph. Cache reads cost the
- * same on Opus 5.5 and Sonnet 5.5, so the saving is in output and cache writes.
+ * A quick lookup: read one file, answer in a paragraph. Sonnet costs half of
+ * Opus on every kind of token, cache reads included.
  */
 export const lookup = (opts = {}) => [
   { prompt: "where is it?", ...(opts.side ? { side: opts.side } : {}) },

@@ -379,7 +379,7 @@ test("mechanical calls are re-routed within their own provider, never across ven
   assert.ok(finding, "expected a model-fit finding");
 
   // Each vendor's traffic steps one tier down, inside that vendor.
-  assert.equal(finding.candidate.targetFor("claude-opus-5"), "claude-sonnet-5-5");
+  assert.equal(finding.candidate.targetFor("claude-opus-5"), "claude-sonnet-5-6");
   assert.equal(finding.candidate.targetFor("gpt-5"), "gpt-5-mini");
   assert.ok(finding.savings.windowUsd > 0);
 });
@@ -396,6 +396,26 @@ test("a balanced model's mechanical calls still step down to the fast tier", () 
   }).find((f) => f.rule === "model-fit");
 
   assert.equal(finding?.candidate.targetFor("claude-sonnet-5-5"), "claude-haiku-4-5");
+});
+
+test("a GPT-6 model steps down inside GPT-6, not to a cheaper GPT-5", () => {
+  const events = [];
+  for (let i = 0; i < 20; i++) events.push(mechanicalEvent("gpt-6.3-astra", "openai", i));
+
+  const finding = findWaste({
+    events,
+    window: { from: events[0].ts, to: events[events.length - 1].ts, days: 9 },
+    sources: ["test"],
+    warnings: [],
+  }).find((f) => f.rule === "model-fit");
+
+  // gpt-5-mini is cheaper, but it's an older generation than Astra or Sol.
+  assert.equal(finding?.candidate.targetFor("gpt-6.3-astra"), "gpt-6.2-sol");
+  assert.equal(finding.candidate.targetFor("gpt-6.4-astra"), "gpt-6.2-sol");
+  assert.equal(finding.candidate.targetFor("gpt-6.2-sol"), "gpt-6-luna");
+  // GPT-5 keeps its own: the cheapest GPT-5 one tier down.
+  assert.equal(finding.candidate.targetFor("gpt-5.5"), "gpt-5-mini");
+  assert.equal(finding.candidate.targetFor("gpt-5.4"), "gpt-5.4-mini");
 });
 
 test("a call already on the cheapest model in its provider has nowhere to go", () => {
