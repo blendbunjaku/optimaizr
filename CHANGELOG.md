@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.15.1
+
+- **Opus 5.6 and Sonnet 5.6 priced.** Out Dec 21 at the same rates as 5.5:
+  Opus $4/$20 with cache reads at $0.20/M and fast mode at $8/$40, Sonnet
+  $2/$10. Until now they were priced as 5.5 and said so; they have their own
+  entries and names now, and a switch to Sonnet suggests Sonnet 5.6.
+- **Sonnet 5.5 read its cache at twice the price.** Its cache reads are
+  $0.10/M, a twentieth of input like Opus 5.5's, and optimAIzr billed them at
+  $0.20/M. Sonnet costs read too high, by about 28% on my last 30 days priced
+  at Sonnet rates ($90.27 against $70.74), and every Opus to Sonnet estimate
+  came out smaller than it is: 36% less where the real figure is 50%. The
+  `live` model line no longer says re-reads cost the same on both.
+- **GPT-6.3 Astra and the GPT-6.2 models priced.** GPT-6.3 Astra, in Codex
+  since Dec 11, and GPT-6.2 Astra ($8/$40, cached input $0.40/M) and GPT-6.2
+  Sol ($2/$10, cached $0.10/M) had no price, so their calls counted as $0.
+  Each has its own entry now, with the price past 272K input and fast mode.
+- **A newer GPT is priced as the one before it.** OpenAI puts the version
+  before the name, so a `gpt-6.4-astra` found no price at all. It is priced as
+  GPT-6.3 Astra now, keeps its own name and is counted as borrowed in
+  `profile` and `scan`, like a new Claude version since 0.13.1. A new major
+  version, or a name like `-pro`, stays unpriced rather than guessed.
+- **GPT-6.3 Astra steps down to GPT-6.2 Sol.** The cheaper model suggested for
+  Astra's easy calls was gpt-5-mini, the cheapest in the tier below, from an
+  older generation. A GPT-6 model now steps down inside GPT-6: Astra to
+  GPT-6.2 Sol, Sol to GPT-6 Luna. GPT-5 and Claude models keep their targets.
+- **VS Code extension 0.1.5.** The same prices, and install and open installs
+  `optimaizr@0.15.1`.
+
 ## 0.15.0
 
 - **`optimaizr cases`.** Every finding and every change in one list, each with

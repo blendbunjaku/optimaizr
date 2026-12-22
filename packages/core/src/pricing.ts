@@ -467,6 +467,20 @@ export const BUILTIN_MODELS: ModelPrice[] = [
     bestFor: "Same capability as Fable 5, for approved organisations.",
   },
   {
+    id: "claude-opus-5-6",
+    label: "Opus 5.6",
+    provider: "anthropic",
+    tier: "frontier",
+    // Same rates as Opus 5.5, cache reads at a twentieth of input included.
+    rates: withCache(4, 20, 0.2, "2026-12-21"),
+    contextTokens: 1_000_000,
+    maxOutputTokens: 128_000,
+    capabilities: [...anthropicCaps, "reasoning"],
+    fast: { inputPerM: 8, outputPerM: 40 },
+    bestFor:
+      "Complex multi-step work, refactors, architecture, judging other models. Thinking is always on.",
+  },
+  {
     id: "claude-opus-5-5",
     label: "Opus 5.5",
     provider: "anthropic",
@@ -477,8 +491,7 @@ export const BUILTIN_MODELS: ModelPrice[] = [
     maxOutputTokens: 128_000,
     capabilities: [...anthropicCaps, "reasoning"],
     fast: { inputPerM: 8, outputPerM: 40 },
-    bestFor:
-      "Complex multi-step work, refactors, architecture, judging other models. Thinking is always on.",
+    bestFor: "Previous Opus generation, at the same price as Opus 5.6.",
   },
   {
     id: "claude-opus-5",
@@ -526,15 +539,28 @@ export const BUILTIN_MODELS: ModelPrice[] = [
     bestFor: "Older frontier generation.",
   },
   {
-    id: "claude-sonnet-5-5",
-    label: "Sonnet 5.5",
+    id: "claude-sonnet-5-6",
+    label: "Sonnet 5.6",
     provider: "anthropic",
     tier: "balanced",
-    rates: flat(2, 10, "2026-09-25"),
+    rates: withCache(2, 10, 0.1, "2026-12-21"),
     contextTokens: 1_000_000,
     maxOutputTokens: 128_000,
     capabilities: [...anthropicCaps, "reasoning"],
     bestFor: "The default workhorse: most coding, editing and tool-driven turns.",
+  },
+  {
+    id: "claude-sonnet-5-5",
+    label: "Sonnet 5.5",
+    provider: "anthropic",
+    tier: "balanced",
+    // Cache reads are $0.10/M, a twentieth of input. Until 0.15.1 this card
+    // used the default tenth and billed them at $0.20.
+    rates: withCache(2, 10, 0.1, "2026-09-25"),
+    contextTokens: 1_000_000,
+    maxOutputTokens: 128_000,
+    capabilities: [...anthropicCaps, "reasoning"],
+    bestFor: "Previous Sonnet generation, at the same price as Sonnet 5.6.",
   },
   {
     id: "claude-sonnet-5",
@@ -547,7 +573,7 @@ export const BUILTIN_MODELS: ModelPrice[] = [
     contextTokens: 1_000_000,
     maxOutputTokens: 128_000,
     capabilities: [...anthropicCaps, "reasoning"],
-    bestFor: "Previous Sonnet generation, at the same price as Sonnet 5.5.",
+    bestFor: "Older Sonnet generation, at the same input and output price as Sonnet 5.6.",
   },
   {
     id: "claude-sonnet-4-6",
@@ -589,6 +615,45 @@ export const BUILTIN_MODELS: ModelPrice[] = [
 
   /* ---------------------------------------------------------------- OpenAI */
 
+  // GPT-6.2 (out 2026-11-17) and 6.3 Astra (in Codex from 2026-12-11), read
+  // 2026-12-22 on developers.openai.com. A cache write is 1.25x input for 30
+  // minutes, 2.5x for 12 hours; usage doesn't say which, so 30 minutes it is.
+  {
+    id: "gpt-6.3-astra",
+    label: "GPT-6.3 Astra",
+    provider: "openai",
+    tier: "frontier",
+    rates: gpt(8, 0.4, 40, "2026-12-11", { writes: true, long: true }),
+    contextTokens: 1_050_000,
+    maxOutputTokens: 128_000,
+    capabilities: [...openaiCaps, "reasoning"],
+    fast: { inputPerM: 16, outputPerM: 80 },
+    bestFor: "OpenAI's flagship: hardest reasoning, long agentic runs, judging other models.",
+  },
+  {
+    id: "gpt-6.2-astra",
+    label: "GPT-6.2 Astra",
+    provider: "openai",
+    tier: "frontier",
+    rates: gpt(8, 0.4, 40, "2026-11-17", { writes: true, long: true }),
+    contextTokens: 1_050_000,
+    maxOutputTokens: 128_000,
+    capabilities: [...openaiCaps, "reasoning"],
+    fast: { inputPerM: 16, outputPerM: 80 },
+    bestFor: "Previous flagship, at the same price as GPT-6.3 Astra.",
+  },
+  {
+    id: "gpt-6.2-sol",
+    label: "GPT-6.2 Sol",
+    provider: "openai",
+    tier: "balanced",
+    rates: gpt(2, 0.1, 10, "2026-11-17", { writes: true, long: true }),
+    contextTokens: 1_050_000,
+    maxOutputTokens: 128_000,
+    capabilities: [...openaiCaps, "reasoning"],
+    fast: { inputPerM: 4, outputPerM: 20 },
+    bestFor: "Complex coding and agentic workflows at a fifth of Astra's input price.",
+  },
   {
     id: "gpt-6-astra",
     label: "GPT-6 Astra",
@@ -598,7 +663,7 @@ export const BUILTIN_MODELS: ModelPrice[] = [
     contextTokens: 1_050_000,
     maxOutputTokens: 128_000,
     capabilities: [...openaiCaps, "reasoning"],
-    bestFor: "OpenAI's flagship: hardest reasoning, long agentic runs, judging other models.",
+    bestFor: "Older flagship; GPT-6.3 Astra costs 20% less and reads cache at $0.40, not $1.",
   },
   {
     id: "gpt-6.1-sol",
@@ -610,7 +675,7 @@ export const BUILTIN_MODELS: ModelPrice[] = [
     contextTokens: 1_050_000,
     maxOutputTokens: 128_000,
     capabilities: [...openaiCaps, "reasoning"],
-    bestFor: "Codex's default: complex coding and agentic workflows.",
+    bestFor: "Previous Sol, at the same price as GPT-6.2 Sol.",
   },
   {
     id: "gpt-6.1-terra",
@@ -1018,6 +1083,24 @@ const VENDOR_PREFIX = /^(anthropic|openai|azure|deepseek|z-ai|zai|moonshotai|min
 // on gpt-5.4-codex. A date is longer than two digits, so it never matches.
 const NEWER_VERSION = /^([-.])(\d{1,2})(?!\d)(.*)$/;
 
+// OpenAI puts the version before the name, so gpt-6.4-astra shares no prefix
+// with gpt-6.3-astra. It borrows the nearest older card with the same name.
+const NAMED_VERSION = /^(gpt-\d+)(?:\.(\d{1,2}))?-([a-z]+)(.*)$/;
+const DATE_TAIL = /^-(\d{4}-\d{2}-\d{2}|\d{8})$/;
+
+function namedVersion(lower: string): { card: ModelPrice; borrowed: boolean } | null {
+  const v = NAMED_VERSION.exec(lower);
+  if (!v) return null;
+  const [, major, minor, name, tail = ""] = v;
+  // Only a date is dropped: gpt-6.4-astra-pro is not priced as plain Astra.
+  const rest = DATE_TAIL.test(tail) ? "" : tail;
+  for (let n = Number(minor ?? 0) - 1; n >= 0; n--) {
+    const near = byLower.get(`${major}${n ? `.${n}` : ""}-${name}${rest}`);
+    if (near) return { card: near, borrowed: true };
+  }
+  return null;
+}
+
 function resolve(
   modelId: string | undefined | null,
 ): { card: ModelPrice; borrowed: boolean } | null {
@@ -1034,7 +1117,7 @@ function resolve(
   for (const m of catalogue) {
     if (lower.startsWith(m.id.toLowerCase()) && (!best || m.id.length > best.id.length)) best = m;
   }
-  if (!best) return null;
+  if (!best) return namedVersion(lower);
   const v = NEWER_VERSION.exec(lower.slice(best.id.length));
   if (!v) return { card: best, borrowed: false };
   // The nearest older version is priced closest: claude-fable-5-3 as Fable 5.2, not Fable 5.

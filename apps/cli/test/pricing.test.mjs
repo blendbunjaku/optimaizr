@@ -87,6 +87,9 @@ test("catalogue rates match Anthropic's published list prices", () => {
     "claude-mythos-5-1": [10, 50],
     "claude-fable-5-2": [8, 40],
     "claude-mythos-5-2": [8, 40],
+    "claude-opus-5-6": [4, 20],
+    "claude-sonnet-5-6": [2, 10],
+    "claude-sonnet-5-5": [2, 10],
   };
   for (const [id, [input, output]] of Object.entries(published)) {
     const r = ratesFor(priceFor(id), { at: "2026-11-12T12:00:00Z" });
@@ -143,7 +146,7 @@ test("a newer version with no card is priced as the nearest older one, and says 
   assert.equal(priceFor("claude-fable-5-3-20261201").id, "claude-fable-5-2");
   assert.equal(borrowedPrice("claude-fable-5-3").label, "Fable 5.2");
   assert.equal(modelLabel("claude-fable-5-3"), "claude-fable-5-3");
-  assert.equal(borrowedPrice("claude-opus-5-6").id, "claude-opus-5-5");
+  assert.equal(borrowedPrice("claude-opus-5-7").id, "claude-opus-5-6");
   // A Codex version borrows from the last Codex card, not the plain model.
   assert.equal(borrowedPrice("gpt-5.9-codex").id, "gpt-5.3-codex");
   // Dates and a model's own card are not borrowing.
@@ -157,6 +160,26 @@ test("a newer version with no card is priced as the nearest older one, and says 
     assert.equal(borrowedPrice(id), null, id);
   }
   assert.equal(modelLabel("claude-fable-5-2"), "Fable 5.2");
+});
+
+// Opus 5.6 and Sonnet 5.6 came out 2026-12-21 at 5.5's prices. Sonnet 5.5 was
+// billed cache reads at $0.20 (the default tenth) when Anthropic charges $0.10.
+test("Opus 5.6 and Sonnet 5.6 have their own cards, and Sonnet reads cache at a twentieth", () => {
+  assert.equal(priceFor("claude-opus-5-6").label, "Opus 5.6");
+  assert.equal(priceFor("claude-sonnet-5-6").label, "Sonnet 5.6");
+  assert.equal(priceFor("claude-sonnet-5-6-20261221").id, "claude-sonnet-5-6");
+  assert.equal(borrowedPrice("claude-sonnet-5-6"), null);
+  for (const id of ["claude-sonnet-5-6", "claude-sonnet-5-5"]) {
+    const reads = costOf({ cache_read_input_tokens: 1_000_000 }, id);
+    assert.equal(reads.cacheRead, 0.1, id);
+    // Writes keep Anthropic's multipliers on the $2 input rate.
+    const r = ratesFor(priceFor(id));
+    assert.deepEqual([r.cacheWrite5mPerM, r.cacheWrite1hPerM], [2.5, 4], id);
+  }
+  // Sonnet 5 keeps the default tenth.
+  assert.equal(costOf({ cache_read_input_tokens: 1_000_000 }, "claude-sonnet-5").cacheRead, 0.2);
+  const fast = ratesFor(priceFor("claude-opus-5-6"), { speed: "fast" });
+  assert.deepEqual([fast.inputPerM, fast.outputPerM, fast.cachedInputPerM], [8, 40, 0.4]);
 });
 
 test("Opus 5.5 fast mode doubles every rate, including its explicit cache rate", () => {
@@ -220,6 +243,42 @@ test("an OpenAI model without a write charge bills written tokens as plain input
  * and billed at $1.25/$10 — a quarter of GPT-5.5's price — and `gpt-6-sol`
  * resolved to nothing at all.
  */
+// GPT-6.3 Astra reached Codex on 2026-12-11 and was billed $0 until it had a card.
+test("GPT-6.3 Astra and the GPT-6.2 models have their own cards", () => {
+  const astra = ratesFor(priceFor("gpt-6.3-astra"));
+  assert.deepEqual(
+    [astra.inputPerM, astra.cachedInputPerM, astra.outputPerM, astra.cacheWrite5mPerM],
+    [8, 0.4, 40, 10],
+  );
+  assert.equal(priceFor("openai/gpt-6.3-astra").label, "GPT-6.3 Astra");
+  assert.equal(priceFor("gpt-6.2-astra").label, "GPT-6.2 Astra");
+  const sol = ratesFor(priceFor("gpt-6.2-sol"));
+  assert.deepEqual([sol.inputPerM, sol.cachedInputPerM, sol.outputPerM], [2, 0.1, 10]);
+  // Past 272K the whole request doubles, output 1.5x.
+  const long = ratesFor(priceFor("gpt-6.3-astra"), { promptTokens: 300_000 });
+  assert.deepEqual(
+    [long.inputPerM, long.cachedInputPerM, long.outputPerM, long.cacheWrite5mPerM],
+    [16, 0.8, 60, 20],
+  );
+  const fast = ratesFor(priceFor("gpt-6.3-astra"), { speed: "fast" });
+  assert.deepEqual([fast.inputPerM, fast.cachedInputPerM, fast.outputPerM], [16, 0.8, 80]);
+});
+
+test("an OpenAI version with no card borrows the nearest older one of the same name", () => {
+  // The version comes before the name, so gpt-6.3-astra shared no prefix with
+  // gpt-6-astra and went unpriced.
+  assert.equal(borrowedPrice("gpt-6.4-astra").id, "gpt-6.3-astra");
+  assert.equal(borrowedPrice("gpt-6.4-astra-2027-01-20").id, "gpt-6.3-astra");
+  assert.equal(borrowedPrice("gpt-6.3-sol").id, "gpt-6.2-sol");
+  assert.equal(borrowedPrice("gpt-6.2-terra").id, "gpt-6.1-terra");
+  assert.equal(borrowedPrice("gpt-6.2-luna").id, "gpt-6-luna");
+  assert.equal(modelLabel("gpt-6.4-astra"), "gpt-6.4-astra");
+  // A new variant or a new major version is not guessed.
+  assert.equal(priceFor("gpt-6.4-astra-pro"), null);
+  assert.equal(priceFor("gpt-7-astra"), null);
+  assert.equal(borrowedPrice("gpt-6.3-astra-2026-12-11"), null);
+});
+
 test("GPT-5.x and GPT-6 ids resolve to their own cards", () => {
   const published = {
     "gpt-6-sol": [2, 10],

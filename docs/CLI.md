@@ -209,7 +209,7 @@ requests · ~0.4% of 5h`. The share is the turn's own, from its dollars at what
 - **What a switch saved.** Each switched request is priced twice from the
   token counts the API returned: at the original model's rates and at the new
   one's. The turn's line leads with the difference, as in `~$0.10 less than
-the same tokens on Opus 5.5 · this turn $0.10 on Sonnet 5.5 · 1 request`, the
+the same tokens on Opus 5.5 · this turn $0.10 on Sonnet 5.6 · 1 request`, the
   band keeps a running total (`saved ~$0.10`), and `/optimaizr` adds it up and
   says how it was worked out. On the first request on the new model, the
   conversation is written to its cache where the original model would have
@@ -849,7 +849,8 @@ call. Two levers are sized from your own sessions and shown as TEST, "up to":
   rate). Where the agent compacted on its own, the replay starts over from
   there.
 - **A smaller default model.** Finished tasks on a frontier model without heavy
-  reasoning or repeated failures, re-priced one tier down. Whether the smaller
+  reasoning or repeated failures, re-priced one tier down and in the same
+  generation: Opus to Sonnet, GPT-6.3 Astra to GPT-6.2 Sol. Whether the smaller
   model does them as well is what `optimaizr verify model-default` checks.
 
 Applying the first one is a setting, with an exact undo:
@@ -1170,7 +1171,7 @@ one, so `?` says it apart, marked `·`, and only when it would move the bill by
 a tenth or more:
 
 ```
-        · Model    Opus 5.5 at xhigh. The same calls on Sonnet 5.5: 31% less, not half (re-reads, 39% of it, cost the same)
+        · Model    Opus 5.5 at xhigh. The same calls on Sonnet 5.6: 50% less
         · Effort   xhigh: thinking was 13% of the cost ($1.79); /effort high on routine steps keeps the cache
 ```
 
@@ -1340,7 +1341,7 @@ whether the window runs out before it resets at the last hour's pace. From
 half the limit used, it says so once a window, at the end of a turn:
 
 ```
-optimAIzr: at the last hour's pace, your 5-hour limit runs out around 14:09, 51 minutes before it resets at 15:00. About 63% is used. Sonnet 5.5 makes it last longer: /model sonnet.
+optimAIzr: at the last hour's pace, your 5-hour limit runs out around 14:09, 51 minutes before it resets at 15:00. About 63% is used. Sonnet 5.6 makes it last longer: /model sonnet.
 ```
 
 The model line shows only on a frontier model, and running out within 15
@@ -1417,9 +1418,9 @@ across that boundary.
 
 On Anthropic models cache reads bill at 10% of the input rate by default,
 5-minute writes at 125%, 1-hour writes at 200%, and batch traffic at 50%. That
-is per-provider policy, and a model can set its own: Opus 5.5 reads at 5%
-($0.20/M against $4/M input), and Fable 5.1 and 5.2 at 2.5% ($0.20/M against
-$8/M on 5.2).
+is per-provider policy, and a model can set its own: Opus and Sonnet 5.5 and
+5.6 read at 5% ($0.20/M against $4/M input on Opus, $0.10/M against $2/M on
+Sonnet), and Fable 5.1 and 5.2 at 2.5% ($0.20/M against $8/M on 5.2).
 
 **Open models count too.** Through opencode you can run DeepSeek, GLM, Kimi or
 MiniMax, and each has a card from its vendor's own price list: DeepSeek V4 at

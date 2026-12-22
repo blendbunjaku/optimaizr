@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 
 import {
   BIG_CONVERSATION,
+  registerModels,
+  resetModels,
   liveChecks,
   liveStep,
   renderLiveChecks,
@@ -59,7 +61,10 @@ test("a quiet window says what each check saw", () => {
   assert.equal(c.calls, 20);
   assert.equal(c.spanMs, 19 * MIN);
   const x = byName(c);
-  assert.deepEqual(Object.keys(x), ["Cache", "Context", "Warm", "Returns", "Rules"]);
+  assert.deepEqual(Object.keys(x), ["Cache", "Context", "Warm", "Returns", "Rules", "Model"]);
+  // Sonnet costs half of Opus on every kind of token, re-reads included.
+  assert.equal(x.Model.detail, "Opus 5.5. The same calls on Sonnet 5.6: 50% less");
+  assert.ok(x.Model.note && x.Model.ok);
   assert.match(x.Cache.detail, /^98% of what was sent came from the cache$/);
   assert.equal(x.Context.ok, true);
   assert.match(x.Context.detail, /the open conversation is at 121K, compacts at 200K/);
@@ -126,10 +131,7 @@ test("the model and effort are said for what they cost, never as waste", () => {
     );
   const c = liveChecks(long(), { minUsd: 0.25, now: NOW });
   const x = byName(c);
-  assert.equal(
-    x.Model.detail,
-    "Opus 5.5 at xhigh. The same calls on Sonnet 5.5: 27% less, not half (re-reads, 45% of it, cost the same)",
-  );
+  assert.equal(x.Model.detail, "Opus 5.5 at xhigh. The same calls on Sonnet 5.6: 50% less");
   assert.equal(
     x.Effort.detail,
     "xhigh: thinking was 12% of the cost ($0.40); /effort high on routine steps keeps the cache",
@@ -145,6 +147,43 @@ test("the model and effort are said for what they cost, never as waste", () => {
   );
   assert.equal(quietChoice.Model, undefined);
   assert.equal(quietChoice.Effort, undefined);
+});
+
+test("a cheaper model that re-reads at the same rate says why it is not half", () => {
+  // No current pair does this since Sonnet's cache reads fell to $0.10, so a
+  // made-up provider keeps the wording honest for one that does.
+  const card = (id, tier, inputPerM, outputPerM) => ({
+    id,
+    label: id,
+    provider: "acme",
+    tier,
+    rates: [{ from: "2026-01-01", inputPerM, outputPerM, cachedInputPerM: 0.2 }],
+    contextTokens: 1_000_000,
+    maxOutputTokens: 128_000,
+    capabilities: [],
+    bestFor: "",
+  });
+  registerModels([card("acme-big", "frontier", 4, 20), card("acme-small", "balanced", 2, 10)]);
+  try {
+    const calls = Array.from({ length: 50 }, (_, i) =>
+      call({
+        model: "acme-big",
+        provider: "acme",
+        ts: new Date(NOW - (50 - i) * MIN).toISOString(),
+        cacheReadTokens: 150_000,
+        cacheWrite1hTokens: 2600,
+        outputTokens: 760,
+        cost: { total: 0.066, cacheRead: 0.03, cacheWrite: 0.0208, output: 0.0152 },
+      }),
+    );
+    const x = byName(liveChecks(calls, { minUsd: 0.25, now: NOW }));
+    assert.equal(
+      x.Model.detail,
+      "acme-big. The same calls on acme-small: 27% less, not half (re-reads, 45% of it, cost the same)",
+    );
+  } finally {
+    resetModels();
+  }
 });
 
 test("with no calls yet it says so, and what it will check", () => {

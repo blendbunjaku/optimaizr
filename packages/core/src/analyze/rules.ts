@@ -409,6 +409,12 @@ const STEP_DOWN: Record<string, string[]> = {
   balanced: ["fast"],
 };
 
+// gpt-6.3-astra and gpt-6.2-sol are both GPT-6. Claude ids get no generation:
+// the newest Sonnet is already the cheapest, and an older one costs more.
+function gptGeneration(id: string): string | null {
+  return /^(gpt-\d+)(?=[.-]|$)/.exec(id)?.[1] ?? null;
+}
+
 /**
  * The cheapest cheaper model one tier down from the same provider, or the tier
  * below that when there is none. Crossing vendors is a migration (SDK, auth,
@@ -418,9 +424,11 @@ export function downgradeTargetFor(modelId: string): ModelPrice | null {
   const from = priceFor(modelId);
   if (!from) return null;
   const ceiling = blendedRate(from);
+  const generation = gptGeneration(from.id);
   for (const tier of STEP_DOWN[from.tier] ?? []) {
     let best: ModelPrice | null = null;
     let sibling: ModelPrice | null = null;
+    let kin: ModelPrice | null = null;
     for (const m of allModels()) {
       if (m.provider !== from.provider || m.tier !== tier || m.switchTarget === false) continue;
       const rate = blendedRate(m);
@@ -428,10 +436,15 @@ export function downgradeTargetFor(modelId: string): ModelPrice | null {
       // The model's own smaller variant (gpt-5.4 to gpt-5.4-mini) beats a
       // cheaper one from an older generation.
       if (m.id.startsWith(`${from.id}-`) && !sibling) sibling = m;
+      // So does its own generation: GPT-6.3 Astra to GPT-6.2 Sol, not gpt-5-mini.
+      if (generation && gptGeneration(m.id) === generation && (!kin || rate < blendedRate(kin))) {
+        kin = m;
+      }
       // Ties keep the first listed, which is the newest.
       if (!best || rate < blendedRate(best)) best = m;
     }
-    if (sibling ?? best) return sibling ?? best;
+    const pick = sibling ?? kin ?? best;
+    if (pick) return pick;
   }
   return null;
 }

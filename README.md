@@ -99,7 +99,7 @@ cache expired, so sending it writes all 162K tokens again: about 3% of your
 It was not sent: copy it from Original prompt below. Send it again to go ahead,
 or type /clear and send it there: the new conversation starts from a short note
 of where this one stood.
-On Sonnet 5.5 the same rewrite is about 2% ($0.65): /model sonnet, then send it again.
+On Sonnet 5.6 the same rewrite is about 2% ($0.65): /model sonnet, then send it again.
 ```
 
 Send it again and it goes through. Over my last 30 days, 40 messages like this
@@ -235,7 +235,9 @@ JSON usage exports. Node 20.11 or later.
   7% to 26% less per prompt; today it can't be judged at all, since Claude Code
   removed the transcripts from before it. `results --since` dates stay as
   cases, rework is charged to the piece it reopens (#17), and the mod can leave
-  Opus or your subagents alone (#24).
+  Opus or your subagents alone (#24). In 0.15.1: Opus 5.6, Sonnet 5.6 and
+  GPT-6.3 Astra priced, and Sonnet's cache reads fixed at half what they were
+  billed, so a switch from Opus to Sonnet now shows its real 50%, not 36%.
 - **0.14** (Nov 23, 2026): per piece of work. `results` now prices a finished
   piece of work, not only a prompt: a conversation that ended on a passing
   test, build or typecheck. Cheaper prompts can still make the work dearer:

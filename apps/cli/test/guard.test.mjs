@@ -297,7 +297,7 @@ test("a message to an expired cache is held once, and the next conversation star
   assert.match(held.reason, /idle 2h 58m/);
   assert.match(held.reason, /writes all 151K tokens again: about \$1\.2\d on Opus 5\.5/);
   assert.match(held.reason, /copy it from Original prompt below\. Send it again to go ahead/);
-  assert.match(held.reason, /On Sonnet 5\.5 the same rewrite is about \$0\.6\d: \/model sonnet/);
+  assert.match(held.reason, /On Sonnet 5\.6 the same rewrite is about \$0\.6\d: \/model sonnet/);
 
   // The same conversation does not read its own note; its /clear does, once.
   const start = (session, source = "clear") => ({
@@ -473,7 +473,7 @@ test("on a Claude plan a hold says its share of the 5-hour limit first", () => {
   );
   assert.match(
     held.reason,
-    /On Sonnet 5\.5 the same rewrite is about 2% \(\$0\.6\d\): \/model sonnet/,
+    /On Sonnet 5\.6 the same rewrite is about 2% \(\$0\.6\d\): \/model sonnet/,
   );
 });
 
@@ -768,10 +768,10 @@ test("the pace check: the 5-hour limit running out before the reset, at the last
   // $15 left at $13 an hour: 69 minutes.
   assert.equal(Math.round((Date.parse(pace.runsOutAt) - now) / MIN), 69);
   assert.equal(pace.used, 25 / 40);
-  assert.equal(pace.lighter, "Sonnet 5.5");
+  assert.equal(pace.lighter, "Sonnet 5.6");
   assert.match(
     paceText(pace),
-    /^optimAIzr: at the last hour's pace, your 5-hour limit runs out around .+, 51 minutes before it resets at .+\. About 63% is used\. Sonnet 5\.5 makes it last longer: \/model sonnet\.$/,
+    /^optimAIzr: at the last hour's pace, your 5-hour limit runs out around .+, 51 minutes before it resets at .+\. About 63% is used\. Sonnet 5\.6 makes it last longer: \/model sonnet\.$/,
   );
 
   assert.equal(paceCheck(events, 60, now), null, "under half the limit");
